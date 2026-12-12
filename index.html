@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Траса 247: кілометрові стовпчики</title>
+  <meta name="description" content="Дізнайтеся, на якому кілометрі траси ви зараз, або знайдіть точку за номером траси й кілометром.">
+  <meta name="theme-color" content="#0b5d3b">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Траса <span>247</span></h1>
+    <a href="tel:112" class="sos">112</a>
+  </header>
+
+  <main id="map" aria-label="Карта"></main>
+
+  <section class="panel">
+    <div id="result" class="result" hidden aria-live="polite">
+      <strong id="result-title"></strong>
+      <p id="result-details"></p>
+      <button id="copy" type="button" class="secondary">Скопіювати для рятувальників</button>
+    </div>
+
+    <button id="locate" type="button">На якому я кілометрі?</button>
+
+    <form id="search" novalidate>
+      <label>Траса <input id="road" placeholder="М-06" autocomplete="off"></label>
+      <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
+      <button type="submit">Знайти</button>
+    </form>
+
+    <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету карта може бути порожньою, але кілометр визначається.</p>
+  </section>
+
+  <script src="vendor/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

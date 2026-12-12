@@ -1,0 +1,252 @@
+// Чиста геометрія: прив'язка точок до дороги та обчислення кілометра. Без DOM і мережі.
+
+const R = 6371008.8;
+const rad = (d) => (d * Math.PI) / 180;
+
+export function haversine(a, b) {
+  const s =
+    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+// Відстань від точки p до відрізка ab і положення проєкції на ньому (t від 0 до 1).
+function project(p, a, b) {
+  const kx = Math.cos(rad(p.lat)) * rad(1) * R;
+  const ky = rad(1) * R;
+  const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky;
+  const bx = (b.lon - p.lon) * kx, by = (b.lat - p.lat) * ky;
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+  return { t, dist: Math.hypot(ax + t * dx, ay + t * dy) };
+}
+
+// Найменша відстань від точки до ламаної, у метрах.
+export function distanceToLine(p, line) {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) best = Math.min(best, project(p, line[i - 1], line[i]).dist);
+  return best;
+}
+
+// Прибирає точки, що відхиляються від прямої менше ніж на tolerance метрів (Дуглас-Пекер).
+// Кінці та точки, для яких keep повертає true, лишаються.
+export function simplify(line, tolerance, keep = () => false) {
+  const kept = line.map((p, i) => i === 0 || i === line.length - 1 || keep(p));
+  const stack = [];
+  for (let i = 1, from = 0; i < line.length; i++) {
+    if (!kept[i]) continue;
+    stack.push([from, i]);
+    from = i;
+  }
+  while (stack.length) {
+    const [from, to] = stack.pop();
+    let far = 0, at = 0;
+    for (let i = from + 1; i < to; i++) {
+      const { dist } = project(line[i], line[from], line[to]);
+      if (dist > far) [far, at] = [dist, i];
+    }
+    if (far > tolerance) {
+      kept[at] = true;
+      stack.push([from, at], [at, to]);
+    }
+  }
+  return line.filter((_, i) => kept[i]);
+}
+
+const key = (p) => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
+
+// ways: масив ламаних [{lat, lon}, ...]. Кінці ліній, ближчі за stitch метрів, з'єднуються,
+// щоб невеликі розриви (розв'язки, кільця без номера) не рвали дорогу.
+export function buildGraph(ways, stitch = 200) {
+  const points = new Map();
+  const edges = new Map();
+  const segments = [];
+  const ends = [];
+  const add = (p) => {
+    const k = key(p);
+    if (!points.has(k)) {
+      points.set(k, p);
+      edges.set(k, []);
+    }
+    return k;
+  };
+  const link = (a, b, len) => {
+    edges.get(a).push([b, len]);
+    edges.get(b).push([a, len]);
+  };
+  ways.forEach((way, w) => {
+    for (let i = 1; i < way.length; i++) {
+      const a = add(way[i - 1]), b = add(way[i]);
+      const len = haversine(way[i - 1], way[i]);
+      link(a, b, len);
+      segments.push({ a, b, len, w });
+    }
+    if (way.length > 1) ends.push(add(way[0]), add(way[way.length - 1]));
+  });
+  for (let i = 0; i < ends.length; i++) {
+    for (let j = i + 1; j < ends.length; j++) {
+      if (ends[i] === ends[j]) continue;
+      const d = haversine(points.get(ends[i]), points.get(ends[j]));
+      if (d <= stitch) link(ends[i], ends[j], d);
+    }
+  }
+  return { points, edges, segments };
+}
+
+// Найближча проєкція на кожну лінію в межах radius: так знаходяться обидві проїзні частини.
+export function snap(graph, p, radius = 60) {
+  const best = new Map();
+  for (const s of graph.segments) {
+    const { t, dist } = project(p, graph.points.get(s.a), graph.points.get(s.b));
+    if (dist <= radius && (!best.has(s.w) || dist < best.get(s.w).dist)) {
+      best.set(s.w, { ...s, t, dist });
+    }
+  }
+  return [...best.values()];
+}
+
+function heapPush(heap, item) {
+  heap.push(item);
+  let i = heap.length - 1;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heap[up][0] <= heap[i][0]) break;
+    [heap[up], heap[i]] = [heap[i], heap[up]];
+    i = up;
+  }
+}
+
+function heapPop(heap) {
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length) {
+    heap[0] = last;
+    let i = 0;
+    for (;;) {
+      let m = i;
+      const l = 2 * i + 1, r = l + 1;
+      if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+      if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+      if (m === i) break;
+      [heap[m], heap[i]] = [heap[i], heap[m]];
+      i = m;
+    }
+  }
+  return top;
+}
+
+// Відстані вздовж дороги від набору прив'язок.
+export function distancesFrom(graph, starts) {
+  const dist = new Map();
+  const prev = new Map();
+  const heap = [];
+  const relax = (node, d, from) => {
+    if (d < (dist.get(node) ?? Infinity)) {
+      dist.set(node, d);
+      prev.set(node, from);
+      heapPush(heap, [d, node]);
+    }
+  };
+  for (const s of starts) {
+    relax(s.a, s.t * s.len, null);
+    relax(s.b, (1 - s.t) * s.len, null);
+  }
+  while (heap.length) {
+    const [d, node] = heapPop(heap);
+    if (d > dist.get(node)) continue;
+    for (const [next, len] of graph.edges.get(node)) relax(next, d + len, node);
+  }
+  return { dist, prev, starts };
+}
+
+// Найкоротша відстань від джерела до будь-якої з прив'язок цілі.
+export function reach(from, targets) {
+  let best = { meters: Infinity, node: null };
+  for (const t of targets) {
+    for (const [node, part] of [[t.a, t.t * t.len], [t.b, (1 - t.t) * t.len]]) {
+      const meters = (from.dist.get(node) ?? Infinity) + part;
+      if (meters < best.meters) best = { meters, node };
+    }
+    for (const s of from.starts) {
+      if (s.a === t.a && s.b === t.b) {
+        const meters = Math.abs(s.t - t.t) * t.len;
+        if (meters < best.meters) best = { meters, node: null };
+      }
+    }
+  }
+  return best;
+}
+
+// Чи збігається відстань по дорозі з різницею кілометрів на стовпчиках.
+export function consistent(meters, kmDiff) {
+  const expected = Math.abs(kmDiff) * 1000;
+  return Math.abs(meters - expected) <= 500 + expected * 0.15;
+}
+
+function snapPosts(graph, posts) {
+  return posts
+    .map((post) => ({ post, snaps: snap(graph, post) }))
+    .filter((p) => p.snaps.length);
+}
+
+// На якому кілометрі точка position. Повертає null, якщо поруч немає дороги чи стовпчиків.
+export function locate(graph, position, posts) {
+  const here = snap(graph, position, 150);
+  if (!here.length) return null;
+  const from = distancesFrom(graph, here);
+  const near = snapPosts(graph, posts)
+    .map((p) => ({ ...p, meters: reach(from, p.snaps).meters }))
+    .filter((p) => Number.isFinite(p.meters))
+    .sort((a, b) => a.meters - b.meters);
+  if (!near.length) return null;
+
+  const first = near[0];
+  const fromFirst = distancesFrom(graph, first.snaps);
+  const k1 = first.post.km;
+  for (const second of near.slice(1)) {
+    const between = reach(fromFirst, second.snaps).meters;
+    const diff = second.post.km - k1;
+    if (!diff || !consistent(between, diff)) continue;
+    const towardSecond = second.meters <= between;
+    const km = k1 + Math.sign(diff) * (towardSecond ? 1 : -1) * (first.meters / 1000);
+    return { km, post: first.post, meters: first.meters, sure: true };
+  }
+  const d = first.meters / 1000;
+  return {
+    km: k1 + d,
+    alternative: k1 - d >= 0 ? k1 - d : null,
+    post: first.post,
+    meters: first.meters,
+    sure: d < 0.1,
+  };
+}
+
+// Точка на шляху між двома стовпчиками, що відповідає кілометру km.
+export function pointBetween(graph, low, high, km) {
+  const lowSnaps = snap(graph, low), highSnaps = snap(graph, high);
+  if (!lowSnaps.length || !highSnaps.length) return null;
+  const from = distancesFrom(graph, lowSnaps);
+  const end = reach(from, highSnaps);
+  if (!Number.isFinite(end.meters) || !consistent(end.meters, high.km - low.km)) return null;
+
+  const path = [];
+  for (let n = end.node; n; n = from.prev.get(n)) path.unshift(graph.points.get(n));
+  path.unshift(low);
+  path.push(high);
+
+  const total = path.slice(1).reduce((sum, p, i) => sum + haversine(path[i], p), 0);
+  let left = (total * (km - low.km)) / (high.km - low.km);
+  for (let i = 1; i < path.length; i++) {
+    const len = haversine(path[i - 1], path[i]);
+    if (left <= len && len > 0) {
+      const f = left / len;
+      return {
+        lat: path[i - 1].lat + (path[i].lat - path[i - 1].lat) * f,
+        lon: path[i - 1].lon + (path[i].lon - path[i - 1].lon) * f,
+      };
+    }
+    left -= len;
+  }
+  return { lat: high.lat, lon: high.lon };
+}

@@ -1,2 +1,4 @@
 .claude/
 node_modules/
+# Цілий файл офлайн-карти завеликий для git: у репозиторії лежать його частини в data/map/.
+data/map.pmtiles

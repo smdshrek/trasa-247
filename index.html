@@ -56,10 +56,13 @@
       <button id="export" type="button" class="outline">Вивантажити файлом</button>
     </details>
 
-    <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету карта може бути порожньою, але кілометр визначається.</p>
+    <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
+    <button type="button" id="offline-map" class="outline" hidden></button>
   </section>
 
   <script src="vendor/leaflet.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/protomaps-leaflet.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -1,15 +1,90 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, removeSaved, verdict, exportText } from './field.js';
-import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost } from './data.js';
+import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
+import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
 L.control.zoom({ position: 'topright' }).addTo(map);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
 const marks = L.layerGroup().addTo(map);
+
+// Власна карта доріг на випадок, коли зображення карти недоступне. Вона лежить під плитками,
+// тому там, де плитки є, її не видно.
+map.createPane('roads').style.zIndex = 150;
+const ownMap = L.layerGroup().addTo(map);
+const roadCanvas = L.canvas({ pane: 'roads' });
+// Від другорядних до головних, щоб головні малювалися зверху.
+const ROAD_STYLES = [['С', '#9e9e9e', 1], ['О', '#6d6d6d', 1], ['Т', '#1565c0', 1.5], ['Р', '#2e7d32', 2], ['Н', '#e65100', 2.5], ['М', '#c62828', 3]];
+let ownMapNeeded = !navigator.onLine;
+let drawId = 0;
+
+async function drawOwnMap() {
+  if (!ownMapNeeded) return;
+  const id = ++drawId;
+  const box = map.getBounds().pad(0.2);
+  const roads = await roadsInView(
+    { south: box.getSouth(), west: box.getWest(), north: box.getNorth(), east: box.getEast() },
+    map.getZoom(),
+  ).catch(() => null);
+  if (!roads || id !== drawId) return;
+  ownMap.clearLayers();
+  for (const [letter, color, weight] of ROAD_STYLES) {
+    const lines = roads.filter((r) => r.ref[0] === letter).flatMap((r) => r.lines);
+    if (!lines.length) continue;
+    L.polyline(lines.map((line) => line.map((p) => [p.lat, p.lon])), { color, weight, renderer: roadCanvas, interactive: false }).addTo(ownMap);
+  }
+  labelRoads(roads);
+}
+
+// Номери на дорогах: по одному на трасу, головні першими, нечасто, щоб не закривати назв.
+// Місцевих так багато, що їхні номери показуємо лише зблизька.
+function labelRoads(roads) {
+  const view = map.getBounds();
+  const taken = new Set();
+  const order = ROAD_STYLES.map(([letter]) => letter).reverse();
+  for (const { ref, lines } of [...roads].sort((a, b) => order.indexOf(a.ref[0]) - order.indexOf(b.ref[0]))) {
+    if ('ОС'.includes(ref[0]) && map.getZoom() < 12) continue;
+    const inside = lines.flat().filter((p) => view.contains([p.lat, p.lon]));
+    if (!inside.length) continue;
+    const point = inside[inside.length >> 1];
+    const { x, y } = map.latLngToContainerPoint([point.lat, point.lon]);
+    const column = Math.floor(x / 130), row = Math.floor(y / 70);
+    if (taken.has(`${column}:${row}`)) continue;
+    taken.add(`${column}:${row}`);
+    const label = document.createElement('span');
+    label.textContent = ref;
+    L.marker([point.lat, point.lon], {
+      pane: 'roads',
+      icon: L.divIcon({ html: label, className: 'road-label', iconSize: null }),
+      interactive: false,
+      keyboard: false,
+    }).addTo(ownMap);
+  }
+}
+
+// Збережена офлайн-карта лежить ще нижче за наші дороги й теж вмикається лише без плиток.
+map.createPane('offline').style.zIndex = 120;
+let offlineLayer = null;
+
+async function showOfflineMap() {
+  if (!ownMapNeeded || offlineLayer) return;
+  const file = await savedMap().catch(() => null);
+  if (file && !offlineLayer) offlineLayer = mapLayer(file).addTo(map);
+}
+
+function needOwnMap() {
+  if (ownMapNeeded) return;
+  ownMapNeeded = true;
+  drawOwnMap();
+  showOfflineMap();
+}
+tiles.on('tileerror', needOwnMap);
+addEventListener('offline', needOwnMap);
+map.on('moveend', drawOwnMap);
 
 let shareText = '';
 let requestId = 0;
@@ -464,6 +539,50 @@ async function showRoad(road) {
 attachPicker($('road'), $('road-list'), showRoad);
 attachPicker($('mark-road'), $('mark-road-list'));
 
+// Кнопка офлайн-карти: завантажити, а коли вона вже є, видалити.
+let mapBytes = null;
+async function renderMapButton() {
+  const button = $('offline-map');
+  const saved = await savedMap().catch(() => null);
+  mapBytes = saved ? null : await mapSize();
+  button.dataset.saved = saved ? 'yes' : '';
+  button.textContent = saved ? 'Видалити офлайн-карту' : `Завантажити офлайн-карту України (${Math.round(mapBytes / 1e6)} МБ)`;
+  button.hidden = !saved && !mapBytes;
+}
+
+$('offline-map').addEventListener('click', async () => {
+  const button = $('offline-map');
+  if (button.dataset.saved) {
+    // Перший дотик питає, другий видаляє: щоб не качати знову.
+    if (button.dataset.saved !== 'sure') {
+      button.dataset.saved = 'sure';
+      button.textContent = 'Точно видалити карту?';
+      return;
+    }
+    await removeMap();
+    offlineLayer?.remove();
+    offlineLayer = null;
+    return renderMapButton();
+  }
+  button.disabled = true;
+  try {
+    await downloadMap((percent) => {
+      button.textContent = `Завантажую карту: ${percent}%. Не закривайте сторінку.`;
+    });
+    show('Офлайн-карту збережено', 'Тепер міста, села й дороги видно і без інтернету.');
+    await renderMapButton();
+    showOfflineMap();
+  } catch {
+    show('Карту не вдалося зберегти', 'Перевірте зв’язок і вільне місце на телефоні та спробуйте ще раз.');
+    await renderMapButton();
+  } finally {
+    button.disabled = false;
+  }
+});
+
 renderSaved();
+renderMapButton();
+drawOwnMap();
+showOfflineMap();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

@@ -1,0 +1,3 @@
+vendor/pmtiles.js: PMTiles JavaScript library 4.5.0 (npm package "pmtiles") by Protomaps.
+License: BSD-3-Clause, https://spdx.org/licenses/BSD-3-Clause.html
+Source and license text: https://github.com/protomaps/PMTiles

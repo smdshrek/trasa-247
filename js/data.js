@@ -148,6 +148,20 @@ export function searchRoads(catalog, query) {
   });
 }
 
+// Дороги в межах рамки карти. Здалеку лише головні, щоб лінії не злилися.
+export async function roadsInView({ south, west, north, east }, zoom) {
+  const letters = zoom >= 10 ? CATEGORIES : zoom >= 8 ? 'МНРТ' : 'МН';
+  const found = [];
+  for (const [ref, boxes] of await allRoads()) {
+    if (!letters.includes(ref[0])) continue;
+    const lines = boxes
+      .filter((b) => b.south <= north && b.north >= south && b.west <= east && b.east >= west)
+      .map((b) => b.line);
+    if (lines.length) found.push({ ref, lines });
+  }
+  return found;
+}
+
 // Уся геометрія траси.
 export const roadLines = async (ref) => ((await allRoads()).get(ref) ?? []).map((box) => box.line);
 

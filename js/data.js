@@ -84,9 +84,27 @@ const allPosts = async () => [
   ...(await basePosts()),
   ...readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true })),
 ];
-const allRoads = loader('../data/roads.json', (data) =>
-  new Map(Object.entries(data.roads).map(([ref, lines]) => [ref, lines.map((l) => boxed(unpackLine(l)))])),
-);
+const roadFile = (path) =>
+  loader(path, (data) =>
+    new Map(Object.entries(data.roads).map(([ref, lines]) => [ref, lines.map((l) => boxed(unpackLine(l)))])),
+  );
+const stateRoads = roadFile('../data/roads.json');
+const localRoads = roadFile('../data/roads-local.json');
+
+// Без файлу місцевих доріг застосунок працює далі з державними.
+let roads;
+function allRoads() {
+  roads ??= Promise.all([stateRoads(), localRoads().catch(() => new Map())])
+    .then(([main, local]) => new Map([...local, ...main]))
+    .catch((error) => {
+      roads = undefined;
+      throw error;
+    });
+  return roads;
+}
+
+// Назви трас. Без них список працює й далі, лише з номерами.
+const allNames = loader('../data/catalog.json', (data) => data.names);
 
 // Чи може лінія проходити ближче ніж за radius метрів від точки.
 function near(box, { lat, lon }, radius) {
@@ -96,6 +114,42 @@ function near(box, { lat, lon }, radius) {
 }
 
 export const postsOnRoad = async (ref) => (await allPosts()).filter((p) => p.ref === ref);
+
+// Порядок категорій: міжнародні, національні, регіональні, територіальні, обласні, районні.
+const CATEGORIES = 'МНРТОС';
+const byNumber = (a, b) =>
+  CATEGORIES.indexOf(a.ref[0]) - CATEGORIES.indexOf(b.ref[0]) || a.ref.localeCompare(b.ref, 'uk');
+
+// Список трас, які знає застосунок, із кількістю стовпчиків на кожній.
+export async function roadCatalog() {
+  const [roads, posts, names] = await Promise.all([allRoads(), allPosts(), allNames().catch(() => ({}))]);
+  const list = new Map([...roads.keys()].map((ref) => [ref, { ref, posts: 0, from: null, to: null }]));
+  for (const { ref, km } of posts) {
+    if (!ref) continue;
+    const road = list.get(ref) ?? { ref, posts: 0, from: null, to: null };
+    road.posts++;
+    road.from = road.from === null ? km : Math.min(road.from, km);
+    road.to = road.to === null ? km : Math.max(road.to, km);
+    list.set(ref, road);
+  }
+  for (const road of list.values()) road.name = names[road.ref];
+  return [...list.values()].sort(byNumber);
+}
+
+// Пошук за номером («м6», «m-06», «т10») або за частиною назви.
+export function searchRoads(catalog, query) {
+  const text = query.trim().toLowerCase();
+  if (!text) return catalog;
+  const compact = text.replace(/[^0-9a-zа-яіїєґ]/g, '').replace(/^[mhptoc]/, (c) => LATIN[c.toUpperCase()].toLowerCase());
+  return catalog.filter(({ ref, name }) => {
+    const full = ref.replaceAll('-', '').toLowerCase();
+    const short = full.replace(/^(\D)0/, '$1');
+    return full.startsWith(compact) || short.startsWith(compact) || !!name?.toLowerCase().includes(text);
+  });
+}
+
+// Уся геометрія траси.
+export const roadLines = async (ref) => ((await allRoads()).get(ref) ?? []).map((box) => box.line);
 
 // Найближчий по прямій стовпчик із номером траси: відповідь, коли дороги поруч немає.
 export async function nearestPost(position, radius = 10000) {

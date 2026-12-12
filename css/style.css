@@ -75,6 +75,32 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 #mine li { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #ddd; }
 #mine button { flex: none; }
 
+.suggest {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid #bbb;
+  border-radius: 8px;
+}
+.suggest button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 0;
+  border-bottom: 1px solid #eee;
+  font-weight: 400;
+}
+.suggest strong { flex: none; min-width: 6.5em; color: var(--green); }
+.suggest .more { padding: 8px 12px; font-size: .8rem; color: var(--muted); }
+.suggest span { font-size: .8rem; color: var(--muted); }
+
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .row button { padding: 4px 8px; line-height: 1.2; }
 button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }

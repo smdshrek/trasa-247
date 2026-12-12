@@ -38,12 +38,14 @@
       <button type="submit">Зберегти</button>
       <button id="mark-cancel" type="button" class="outline">Скасувати</button>
       <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
+      <ul id="mark-road-list" class="suggest" aria-label="Траси" hidden></ul>
     </form>
 
     <form id="search" novalidate>
-      <label>Траса <input id="road" placeholder="М-06" autocomplete="off"></label>
+      <label>Траса <input id="road" placeholder="Оберіть або впишіть" autocomplete="off"></label>
       <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
       <button type="submit">Знайти</button>
+      <ul id="road-list" class="suggest" aria-label="Траси" hidden></ul>
     </form>
 
     <button id="fill" type="button" class="outline">Розставити стовпчики</button>

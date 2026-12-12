@@ -1,14 +1,11 @@
-// Завантажує геометрію трас, на яких є стовпчики, у data/roads.json.
+// Завантажує геометрію всіх доріг державного значення (М, Н, Р, Т) та місцевих, на яких є стовпчики,
+// у data/roads.json, а назви трас у data/catalog.json.
 // Запуск: node scripts/build-roads.mjs [папка для проміжних відповідей]
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { simplify } from '../js/geo.js';
-import { packLine, roadRefs } from '../js/data.js';
-import { overpass } from './overpass.mjs';
+import { byRef, ROUTES, request, download, buildLines, routeNames, writeData, readData, sorted } from './roads-lib.mjs';
 
 const cacheDir = process.argv[2];
-const { posts } = JSON.parse(await readFile(new URL('../data/posts.json', import.meta.url)));
-const refs = [...new Set(posts.map((p) => p.ref).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
+const { posts } = await readData('posts.json');
+const local = [...new Set(posts.map((p) => p.ref).filter((ref) => ref && 'ОС'.includes(ref[0])))].sort();
 
 // В OSM той самий номер пишуть по-різному: «О-04-07-01», «О040701», латиницею. Ловимо всі варіанти.
 const LATIN = { М: 'M', Н: 'H', Р: 'P', Т: 'T', О: 'O', С: 'C' };
@@ -17,59 +14,28 @@ const pattern = (ref) => {
   return `(${letter}|${LATIN[letter]})[^0-9;]{0,3}${numbers.map((n) => n.replace(/^0/, '0?')).join('[^0-9;]{0,3}')}`;
 };
 
-// Один запит на всі траси завеликий для сервера, тому ділимо на порції.
-const CHUNK = 22;
-const ways = new Map();
-for (let i = 0; i < refs.length; i += CHUNK) {
-  const part = i / CHUNK + 1;
-  const file = cacheDir && join(cacheDir, `roads2-${part}.json`);
-  let elements = file && (await readFile(file, 'utf8').then(JSON.parse, () => null));
-  if (!elements) {
-    elements = await overpass(
-      '[out:json][timeout:300];' +
-        'area["ISO3166-1"="UA"]["admin_level"="2"]->.ua;' +
-        `way(area.ua)["highway"]["ref"~"(^|;) *(${refs.slice(i, i + CHUNK).map(pattern).join('|')}) *(;|$)"];` +
-        'out tags geom;',
-    );
-    if (file) await writeFile(file, JSON.stringify(elements));
-  }
-  for (const way of elements) ways.set(way.id, way);
-  console.log(`Порція ${part} з ${Math.ceil(refs.length / CHUNK)}: ліній ${elements.length}`);
-}
+// Один запит на все завеликий для сервера, тому ділимо: за категоріями, а Т ще й за областями.
+const chunks = [
+  byRef('(М|M)[^0-9;]{0,3}[0-9]{1,2}'),
+  byRef('(Н|H)[^0-9;]{0,3}[0-9]{1,2}'),
+  byRef('(Р|P)[^0-9;]{0,3}[0-9]{1,2}'),
+  ...['0', '1', '2'].map((d) => byRef(`(Т|T)[^0-9;]{0,3}${d}[0-9][^0-9;]{0,3}[0-9]{2}`)),
+];
+for (let i = 0; i < local.length; i += 22) chunks.push(byRef(local.slice(i, i + 22).map(pattern).join('|')));
 
-// Округлення до 1e-5° (близько метра). Спільні точки ліній не спрощуємо, щоб дорога не розпалася.
-const round = (v) => Math.round(v * 1e5) / 1e5;
-const key = (p) => `${p.lat},${p.lon}`;
-const uses = new Map();
-const lines = [...ways.values()].map((way) => {
-  const line = way.geometry
-    .map((p) => ({ lat: round(p.lat), lon: round(p.lon) }))
-    .filter((p, i, all) => !i || key(p) !== key(all[i - 1]));
-  for (const p of line) uses.set(key(p), (uses.get(key(p)) ?? 0) + 1);
-  return { refs: roadRefs(way.tags.ref), line };
-});
+const ways = await download(chunks, cacheDir);
+const relations = await request(ROUTES, cacheDir);
+console.log(`Маршрутів із назвами: ${relations.length}`);
 
-const wanted = new Set(refs);
-const roads = Object.fromEntries(refs.map((ref) => [ref, []]));
-let points = 0;
-for (const { refs: own, line } of lines) {
-  if (line.length < 2) continue;
-  const short = simplify(line, 8, (p) => uses.get(key(p)) > 1);
-  points += short.length;
-  for (const ref of own) if (wanted.has(ref)) roads[ref].push(packLine(short));
-}
+// Беремо всі державні дороги та ті місцеві, на яких є стовпчики.
+const { found, points } = buildLines(ways, (ref) => 'МНРТ'.includes(ref[0]) || local.includes(ref));
+if (!found.size) throw new Error('Сервер не повернув доріг, файл не змінено.');
 
-const missing = refs.filter((ref) => !roads[ref].length);
-if (missing.length === refs.length) throw new Error('Сервер не повернув доріг, файл не змінено.');
+const names = routeNames(relations);
+const catalog = sorted(found.keys().map((ref) => [ref])).flatMap(([ref]) => (names[ref] ? [[ref, names[ref]]] : []));
+const bytes = await writeData('roads.json', 'roads', sorted(found));
+await writeData('catalog.json', 'names', catalog);
 
-const head = JSON.stringify({
-  source: '© OpenStreetMap contributors, ODbL 1.0',
-  date: new Date().toISOString().slice(0, 10),
-});
-const body = refs.map((ref) => `${JSON.stringify(ref)}:${JSON.stringify(roads[ref])}`).join(',\n');
-const text = `${head.slice(0, -1)},"roads":{\n${body}\n}}\n`;
-await mkdir(new URL('../data/', import.meta.url), { recursive: true });
-await writeFile(new URL('../data/roads.json', import.meta.url), text);
-
-console.log(`Трас: ${refs.length - missing.length}, ліній: ${ways.size}, точок: ${points}, байтів: ${Buffer.byteLength(text)}`);
-if (missing.length) console.log(`Без геометрії: ${missing.join(', ')}`);
+console.log(`Трас: ${found.size}, з назвою: ${catalog.length}, ліній: ${ways.length}, точок: ${points}, байтів: ${bytes}`);
+const missing = [...new Set(posts.map((p) => p.ref).filter(Boolean))].filter((ref) => !found.has(ref));
+if (missing.length) console.log(`Стовпчики є, а геометрії немає: ${missing.join(', ')}`);

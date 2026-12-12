@@ -1,6 +1,6 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, removeSaved, verdict, exportText } from './field.js';
-import { normalizeRef, roadAt, roadAround, surroundings, postsOnRoad, nearestPost } from './data.js';
+import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
@@ -87,7 +87,7 @@ function offRoad(position, post) {
   return () => {
     map.setView([position.lat, position.lon], 14);
     pin(position, 'Ви тут', true);
-    const why = 'Поруч (150 м) немає траси, для якої є стовпчики.';
+    const why = 'Поруч (150 м) немає траси з відомим номером.';
     if (!post) return show('Кілометр невідомий', why, position);
     pin(post, `${post.ref}, ${post.km} км`);
     show(
@@ -388,6 +388,81 @@ $('export').addEventListener('click', async () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
+
+// Вибір траси зі списку: пошук за номером (а з назвами й за назвою).
+const describe = ({ posts, from, to }) =>
+  posts ? `стовпчиків: ${posts}, ${from === to ? from : `${from}–${to}`} км` : 'стовпчиків ще немає';
+
+function attachPicker(input, list, onPick) {
+  const close = () => {
+    list.hidden = true;
+  };
+  const open = async () => {
+    const found = searchRoads(await roadCatalog(), input.value);
+    if (document.activeElement !== input) return;
+    // Доріг тисячі, тому показуємо перші й просимо уточнити.
+    list.replaceChildren(
+      ...found.slice(0, 100).map((road) => {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        const ref = document.createElement('strong');
+        ref.textContent = road.ref;
+        const about = document.createElement('span');
+        about.textContent = [road.name, describe(road)].filter(Boolean).join(' · ');
+        button.append(ref, about);
+        button.addEventListener('click', () => {
+          input.value = road.ref;
+          close();
+          input.blur();
+          onPick?.(road);
+        });
+        item.append(button);
+        return item;
+      }),
+    );
+    if (found.length > 100) {
+      const more = document.createElement('li');
+      more.className = 'more';
+      more.textContent = `Ще ${found.length - 100}. Уточніть номер або назву.`;
+      list.append(more);
+    }
+    list.hidden = !found.length;
+  };
+  input.addEventListener('focus', () => {
+    input.select();
+    open();
+  });
+  input.addEventListener('input', open);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+  // Дотик по списку не має забирати фокус раніше, ніж спрацює вибір.
+  list.addEventListener('pointerdown', (event) => event.preventDefault());
+  input.addEventListener('blur', close);
+}
+
+const highlight = L.layerGroup().addTo(map);
+
+// Обрану трасу підсвічуємо й показуємо цілком.
+async function showRoad(road) {
+  highlight.clearLayers();
+  const lines = await roadLines(road.ref);
+  if (lines.length) {
+    const drawn = L.polyline(lines.map((line) => line.map((p) => [p.lat, p.lon])), {
+      color: '#1565c0',
+      weight: 4,
+      opacity: 0.7,
+      interactive: false,
+    }).addTo(highlight);
+    map.fitBounds(drawn.getBounds(), { padding: [20, 20] });
+  }
+  if (current && current.ref !== road.ref) hideSection();
+  show(`Траса ${road.ref}`, [road.name, describe(road)].filter(Boolean).join(' · '));
+}
+
+attachPicker($('road'), $('road-list'), showRoad);
+attachPicker($('mark-road'), $('mark-road-list'));
 
 renderSaved();
 

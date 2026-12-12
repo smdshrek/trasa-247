@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
+import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
 
 // Пряма дорога на північ: 0.001° широти ≈ 111,2 м.
@@ -115,4 +116,16 @@ test('помилковий стовпчик пропускається, а не�
   assert.deepEqual(wrong.posts.map((p) => p.km), [12, 13, 14]);
   const far = await fillSection([post(1000, 11), post(8000, 90)], () => graph);
   assert.deepEqual(far, { posts: [], gaps: [[11, 90]] });
+});
+
+test('пошук траси за номером і назвою', () => {
+  const catalog = [{ ref: 'М-06', name: 'Київ — Чоп' }, { ref: 'М-16' }, { ref: 'Т-10-12' }];
+  const found = (q) => searchRoads(catalog, q).map((r) => r.ref);
+  assert.deepEqual(found('м6'), ['М-06']);
+  assert.deepEqual(found('m-06'), ['М-06']);
+  assert.deepEqual(found('М'), ['М-06', 'М-16']);
+  assert.deepEqual(found('т10'), ['Т-10-12']);
+  assert.deepEqual(found('чоп'), ['М-06']);
+  assert.deepEqual(found(''), ['М-06', 'М-16', 'Т-10-12']);
+  assert.deepEqual(found('н'), []);
 });

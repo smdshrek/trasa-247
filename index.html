@@ -27,12 +27,27 @@
     </div>
 
     <button id="locate" type="button">На якому я кілометрі?</button>
+    <button id="at-post" type="button" class="outline">Я біля стовпчика</button>
+
+    <form id="mark" novalidate hidden>
+      <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
+      <label>Число на стовпчику <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
+      <button type="submit">Зберегти</button>
+      <button id="mark-cancel" type="button" class="outline">Скасувати</button>
+      <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
+    </form>
 
     <form id="search" novalidate>
       <label>Траса <input id="road" placeholder="М-06" autocomplete="off"></label>
       <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
       <button type="submit">Знайти</button>
     </form>
+
+    <details id="mine" hidden>
+      <summary>Мої стовпчики (<span id="mine-count">0</span>)</summary>
+      <ul id="mine-list"></ul>
+      <button id="export" type="button" class="outline">Вивантажити файлом</button>
+    </details>
 
     <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету карта може бути порожньою, але кілометр визначається.</p>
   </section>

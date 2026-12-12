@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
+import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
 
 // Пряма дорога на північ: 0.001° широти ≈ 111,2 м.
 const at = (meters) => ({ lat: 50 + meters / 111195, lon: 30 });
@@ -72,4 +73,30 @@ test('спрощення лишає кути й потрібні точки', ()
 test('лінія у файлі розпаковується назад', () => {
   const line = [{ lat: 48.55679, lon: 22.36205 }, { lat: 48.5561, lon: 22.3655 }];
   assert.deepEqual(unpackLine(packLine(line)), line);
+});
+
+test('точка притискається до дороги', () => {
+  const spot = closestOnRoad(road, { lat: at(1000).lat, lon: 30.0003 });
+  near(haversine(spot, at(1000)), 0, 1);
+  assert.equal(closestOnRoad(road, { lat: at(1000).lat, lon: 30.01 }), null);
+});
+
+test('записані стовпчики: повтор замінює, видалення прибирає', () => {
+  const data = new Map();
+  const store = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  addSaved({ time: 'a', ref: 'М-06', km: 11, ...at(1000) }, store);
+  addSaved({ time: 'b', ref: 'М-06', km: 11, ...at(1050) }, store);
+  addSaved({ time: 'c', ref: 'М-06', km: 16, ...at(6000) }, store);
+  assert.deepEqual(readSaved(store).map((p) => p.time), ['b', 'c']);
+  removeSaved('b', store);
+  assert.deepEqual(readSaved(store).map((p) => p.time), ['c']);
+  data.set('trasa247:mine', 'зіпсовано');
+  assert.deepEqual(readSaved(store), []);
+});
+
+test('порівняння показу з числом на стовпчику', () => {
+  const entry = { ref: 'М-06', km: 803, shown: { ref: 'М-06', km: 802.6, sure: true, alternative: null } };
+  assert.equal(verdict(entry), 'Застосунок показував 802.6 км, різниця 0.4 км.');
+  assert.match(verdict({ ...entry, shown: null }), /не називав/);
+  assert.match(verdict({ ...entry, ref: 'Н-09' }), /іншу трасу/);
 });

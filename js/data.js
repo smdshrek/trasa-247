@@ -1,5 +1,6 @@
 // Стовпчики та геометрія доріг із локальних файлів (див. scripts/).
 import { haversine, distanceToLine } from './geo.js';
+import { readSaved } from './field.js';
 
 const LATIN = { M: 'М', H: 'Н', P: 'Р', T: 'Т', O: 'О', C: 'С' };
 
@@ -77,7 +78,12 @@ function boxed(line) {
   return { line, south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lons), east: Math.max(...lons) };
 }
 
-const allPosts = loader('../data/posts.json', (data) => data.posts);
+const basePosts = loader('../data/posts.json', (data) => data.posts);
+// Записані в дорозі стовпчики враховуються нарівні з тими, що з OpenStreetMap.
+const allPosts = async () => [
+  ...(await basePosts()),
+  ...readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true })),
+];
 const allRoads = loader('../data/roads.json', (data) =>
   new Map(Object.entries(data.roads).map(([ref, lines]) => [ref, lines.map((l) => boxed(unpackLine(l)))])),
 );

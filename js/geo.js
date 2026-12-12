@@ -54,6 +54,22 @@ export function simplify(line, tolerance, keep = () => false) {
   return line.filter((_, i) => kept[i]);
 }
 
+// Найближча до p точка на дорогах у межах radius метрів, або null.
+export function closestOnRoad(ways, p, radius = 100) {
+  let best = null, closest = radius;
+  for (const way of ways) {
+    for (let i = 1; i < way.length; i++) {
+      const a = way[i - 1], b = way[i];
+      const { t, dist } = project(p, a, b);
+      if (dist <= closest) {
+        closest = dist;
+        best = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+      }
+    }
+  }
+  return best;
+}
+
 const key = (p) => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
 
 // ways: масив ламаних [{lat, lon}, ...]. Кінці ліній, ближчі за stitch метрів, з'єднуються,

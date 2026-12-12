@@ -1,15 +1,15 @@
 // Мережа, а якщо її немає чи вона мовчить понад 3 с, то збережена копія:
 // на трасі зв'язок часто слабкий.
-const CACHE = 'trasa247-v4';
+const CACHE = 'trasa247-v5';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js',
+  './', 'index.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'data/posts.json', 'data/roads.json',
   'manifest.webmanifest', 'icon.svg',
 ];
 const PATIENCE = 3000;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))));
 });
 
 // Старі версії кешу більше не потрібні.
@@ -23,7 +23,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
 
-  const network = fetch(request).then(async (response) => {
+  // no-cache: сервер щоразу підтверджує свіжість, щоб не змішалися старі й нові файли.
+  const network = fetch(request, { cache: 'no-cache' }).then(async (response) => {
     if (response.ok) await (await caches.open(CACHE)).put(request, response.clone());
     return response;
   });

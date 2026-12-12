@@ -89,7 +89,13 @@ addEventListener('offline', needOwnMap);
 map.on('moveend', drawOwnMap);
 
 const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false }));
-initDrive($('drive'));
+const drive = initDrive($('drive'));
+$('demo').addEventListener('click', drive.demo);
+
+$('more-open').addEventListener('click', () => $('more').showModal());
+$('more-close').addEventListener('click', () => $('more').close());
+// Дотик поза меню закриває його.
+$('more').addEventListener('click', (event) => event.target === $('more') && $('more').close());
 
 // Стрічка траси веде карту за собою.
 const focus = L.layerGroup().addTo(map);
@@ -181,7 +187,7 @@ function whereAmI(position) {
       }
       const other = !found.sure && found.alternative !== null ? `Або ${found.alternative.toFixed(1)} км: напрямок невідомий` : '';
       showPost(ref, found.km, other);
-      showRibbon(ref, found.km);
+      showRibbon(ref, found.km, true);
     };
   });
 }
@@ -197,6 +203,7 @@ async function estimate(position) {
 // Поруч немає траси, для якої є дані: називаємо найближчий стовпчик по прямій.
 function offRoad(position, post) {
   return () => {
+    setSheet('mid');
     map.setView([position.lat, position.lon], 14);
     pin(position, 'Ви тут', true);
     const why = 'Поруч (150 м) немає траси з відомим номером.';
@@ -345,7 +352,12 @@ function setMarking(on) {
   closeMark();
   marking = on;
   $('map-mark').setAttribute('aria-pressed', on);
-  $('map-mark').textContent = on ? 'Завершити позначення' : 'Позначити на карті';
+  $('map-mark').querySelector('span').textContent = on ? 'Завершити' : 'Позначити';
+  if (on) {
+    // Торкатися треба карти, тому звільняємо їй місце.
+    document.activeElement?.blur();
+    setSheet('peek');
+  }
 }
 
 $('map-mark').addEventListener('click', () => {
@@ -421,14 +433,14 @@ function hideSection() {
   drawSection();
   ribbon.hide();
   focus.clearLayers();
-  $('fill').textContent = 'Розставити стовпчики';
 }
 
 // Стрічка й позначки траси, якщо на ній відомо досить стовпчиків.
-async function showRibbon(ref, km = null) {
+async function showRibbon(ref, km = null, here = false) {
   if ((await postsOnRoad(ref)).length < 2) return hideSection();
   await showSection(ref).catch(() => hideSection());
   if (km !== null && current?.ref === ref) ribbon.show(km);
+  if (current?.ref === ref) ribbon.car(here ? km : null);
 }
 
 // Малює стовпчики траси й повертає підсумок словами.
@@ -445,7 +457,6 @@ async function showSection(ref, { fit = false } = {}) {
   });
   if (id !== sectionId) return '';
   current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
-  $('fill').textContent = 'Сховати стовпчики';
   ribbon.render(ref, current.posts);
   if (fit) {
     // Якщо є власні позначки, показуємо ділянку між ними, а не всю трасу.
@@ -460,19 +471,7 @@ async function showSection(ref, { fit = false } = {}) {
   return `По всій трасі: розставлено ${posts.length}, відомих ${known.length}.${missing}`;
 }
 
-$('fill').addEventListener('click', async () => {
-  const typed = $('road').value.trim();
-  if (current && (!typed || normalizeRef(typed) === current.ref)) return hideSection();
-  const ref = typed ? normalizeRef(typed) : readSaved().at(-1)?.ref;
-  if (!ref) return show('Впишіть номер траси', 'Наприклад: М-06, у полі «Траса».');
-  marks.clearLayers();
-  show(`Розставляю стовпчики на ${ref}…`);
-  try {
-    show(`Траса ${ref}`, await showSection(ref, { fit: true }));
-  } catch (error) {
-    show('Не вдалося', error.message);
-  }
-});
+$('fill').addEventListener('click', hideSection);
 
 function renderSaved() {
   const list = readSaved();
@@ -627,6 +626,7 @@ $('offline-map').addEventListener('click', async () => {
     await downloadMap((percent) => {
       button.textContent = `Завантажую карту: ${percent}%. Не закривайте сторінку.`;
     });
+    $('more').close();
     show('Офлайн-карту збережено', 'Тепер міста, села й дороги видно і без інтернету.');
     await renderMapButton();
     showOfflineMap();

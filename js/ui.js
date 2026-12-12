@@ -25,16 +25,24 @@ export function roll(element, text) {
 
 // Панель на телефоні має три висоти; на широкому екрані вона збоку й висоту не міняє.
 export function initSheet(grip, onResize) {
-  const heights = () => ({ peek: 112, mid: Math.round(innerHeight * 0.5), full: innerHeight - 64 });
-  let state = 'mid';
+  const sheet = grip.parentElement;
+  // Навіть розгорнута панель лишає карті місце, щоб її підписи не налазили на кнопку 112.
+  const heights = () => ({ peek: 252, mid: Math.max(252, Math.round(innerHeight * 0.58)), full: innerHeight - 130 });
+  let state = 'peek';
   let drag = null;
   const apply = (px) => {
     document.body.style.setProperty('--sheet', `${px}px`);
     onResize();
   };
+  // Висота міняється одразу (карта має знати свій розмір), а панель плавно доїжджає.
   const set = (next) => {
+    const before = sheet.offsetHeight;
     state = next;
     apply(heights()[next]);
+    const delta = sheet.offsetHeight - before;
+    if (delta && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sheet.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    }
   };
 
   grip.addEventListener('pointerdown', (event) => {
@@ -129,6 +137,8 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
             onFocus(post, true);
           });
           item.append(button);
+          // Пунктир там, де між сусідніми рядками пропущені кілометри.
+          if (rows[index + 1]?.km - post.km > 1.5) item.className = 'gap';
           return item;
         }),
       );
@@ -148,6 +158,19 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
         if (Math.abs(post.km - km) < Math.abs(rows[best].km - km)) best = i;
       });
       scrollTo(best);
+    },
+    // «Ви тут» на стрічці: між рядками пропорційно кілометру.
+    car(km) {
+      list.querySelector('.car')?.remove();
+      if (!rows.length || km === null || km < rows[0].km - 1 || km > rows.at(-1).km + 1) return;
+      const next = rows.findIndex((p) => p.km > km);
+      const low = next === -1 ? rows.length - 1 : Math.max(0, next - 1);
+      const span = (rows[low + 1]?.km ?? rows[low].km + 1) - rows[low].km;
+      const car = document.createElement('li');
+      car.className = 'car';
+      car.textContent = 'ви тут';
+      car.style.top = `${list.firstChild.offsetTop + (low + (km - rows[low].km) / span) * ROW + ROW / 2 - 11}px`;
+      list.append(car);
     },
     hide() {
       section.hidden = true;

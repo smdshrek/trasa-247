@@ -1,4 +1,5 @@
 // Режим водіння: кілометр великими цифрами, поки телефон їде, і SOS.
+// Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locate, haversine, nextPost } from './geo.js';
 import { roadAt, surroundings } from './data.js';
 import { roll } from './ui.js';
@@ -15,18 +16,89 @@ export function initDrive(button) {
   let area = null; // граф доріг навколо, щоб не будувати його щосекунди
   let last = null; // з чим порівнюємо, щоб знати напрямок
   let direction = 0;
+  let speed = 0; // м/с
+  let fix = null; // попереднє місце, щоб порахувати швидкість самим
+  let shown = null; // кілометр, який зараз на екрані, і коли його отримали
+  let demoStart = null;
+  let frame = null;
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Стовпчики через 100 м обабіч дороги.
+  const poles = Array.from({ length: 12 }, () => {
+    const pole = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    pole.setAttribute('class', 'pole');
+    $('drive-poles').append(pole);
+    return pole;
+  });
+
+  // Дорога в перспективі. metres: пройдений шлях за кілометражем траси, way: куди їдемо.
+  function drawRoad(metres, way, step = 1.5) {
+    const travel = way * metres;
+    $('drive-dash').style.strokeDashoffset = -(((travel * step) % 30) + 30) % 30;
+    const passed = ((travel % 100) + 100) % 100;
+    poles.forEach((pole, i) => {
+      const ahead = Math.floor(i / 2) * 100 + 100 - passed;
+      const share = (1 - ahead / 700) ** 3;
+      const side = i % 2 ? 1 : -1;
+      const height = 3 + 22 * share;
+      pole.setAttribute('x', 100 + side * (16 + 86 * share) - 1 - share * 2);
+      pole.setAttribute('y', 4 + 172 * share - height);
+      pole.setAttribute('width', 2 + share * 3);
+      pole.setAttribute('height', height);
+    });
+    const km = metres / 1000;
+    const next = nextPost(km, way);
+    const share = Math.max(0, Math.min(1, 1 - Math.abs(next.post - km))) ** 2;
+    $('drive-post').removeAttribute('hidden');
+    $('drive-post').setAttribute('transform', `translate(${118 + 62 * share} ${22 + 130 * share}) scale(${0.5 + share})`);
+    $('drive-post-km').textContent = next.post;
+  }
+
+  // Між показами GPS дорога рухається далі зі швидкістю авто (цифри лишаються виміряними).
+  function animate(now) {
+    if (demoStart !== null) demoTick(now);
+    else if (shown && speed > 1 && !calm()) {
+      const seconds = Math.min((Date.now() - shown.time) / 1000, 2);
+      drawRoad(shown.km * 1000 + (direction || 1) * speed * seconds, direction || 1);
+    }
+    frame = requestAnimationFrame(animate);
+  }
+
+  // Вигадана поїздка: 771–776 км, пришвидшено, щоб усе було видно за пів хвилини.
+  function demoTick(now) {
+    demoStart ??= now;
+    const km = 771 + ((now - demoStart) / 1000 * 0.12) % 5;
+    const tenths = Math.floor(km * 10) / 10;
+    if (Math.floor(km) !== Math.floor(shown?.km ?? km)) navigator.vibrate?.(80);
+    shown = { km, time: Date.now() };
+    $('drive-km').classList.remove('empty');
+    roll($('drive-km'), tenths.toFixed(1).replace('.', ','));
+    const next = nextPost(km, 1);
+    $('drive-next').textContent = `До стовпчика ${next.post}: ${next.meters} м`;
+    drawRoad(km * 1000, 1, 0.25);
+  }
 
   const status = (text) => ($('drive-status').textContent = text);
 
+  function km(text) {
+    $('drive-km').classList.toggle('empty', !/\d/.test(text));
+    roll($('drive-km'), text);
+  }
+
   function clear(road = '') {
+    shown = null;
     $('drive-road').textContent = road;
-    roll($('drive-km'), '—');
+    km('···');
     $('drive-next').textContent = '';
     $('drive-post').setAttribute('hidden', '');
   }
 
-  async function read({ latitude: lat, longitude: lon, accuracy }) {
+  async function read({ latitude: lat, longitude: lon, accuracy, speed: reported }) {
     const position = { lat, lon };
+    const now = Date.now();
+    speed = Number.isFinite(reported) ? reported : fix ? haversine(fix, position) / Math.max(1, (now - fix.time) / 1000) : 0;
+    fix = { ...position, time: now };
+    $('drive-speed').textContent = accuracy > 100 ? '' : `${Math.round(speed * 3.6)} км/год`;
     here = { ...position, ref: null, km: null, time: Date.now() };
     if (accuracy > 100) {
       clear();
@@ -49,7 +121,7 @@ export function initDrive(button) {
     }
     here.km = Math.round(found.km * 10) / 10;
     $('drive-road').textContent = ref;
-    roll($('drive-km'), here.km.toFixed(1).replace('.', ','));
+    km(here.km.toFixed(1).replace('.', ','));
     status(found.sure || found.alternative === null ? '' : `Напрямок відліку невідомий: можливо ${found.alternative.toFixed(1)}.`);
     showNext(ref, found.km);
   }
@@ -67,13 +139,9 @@ export function initDrive(button) {
     const next = nextPost(km, direction);
     $('drive-next').textContent = direction
       ? `До стовпчика ${next.post}: ${next.meters} м`
-      : `Наступний угору: ${next.post}, за ${next.meters} м`;
-    // Стовпчик «наближається»: що менше лишилося, то він ближчий і більший.
-    const share = Math.max(0, Math.min(1, 1 - next.meters / 1000)) ** 2;
-    $('drive-post').removeAttribute('hidden');
-    $('drive-post').setAttribute('transform', `translate(${118 + 62 * share} ${22 + 130 * share}) scale(${0.5 + share})`);
-    $('drive-post-km').textContent = next.post;
-    $('drive-dash').style.strokeDashoffset = -Math.round(km * 1000);
+      : `Між стовпчиками ${Math.floor(km)} і ${Math.floor(km) + 1}`;
+    shown = { km, time: Date.now() };
+    drawRoad(km * 1000, direction || 1);
   }
 
   // Місця приходять частіше, ніж іноді встигаємо рахувати: беремо лише найсвіжіше.
@@ -93,11 +161,30 @@ export function initDrive(button) {
   };
   const onVisible = () => document.visibilityState === 'visible' && keepAwake();
 
-  function start() {
+  function open() {
     $('drive-view').hidden = false;
     $('sos-card').hidden = true;
-    area = last = here = null;
+    area = last = here = fix = demoStart = null;
+    speed = direction = 0;
+    $('drive-speed').textContent = '';
+    status('');
     clear();
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(animate);
+    $('drive-exit').focus();
+  }
+
+  function demo() {
+    open();
+    demoStart = undefined; // відлік почнеться з першого кадру
+    $('drive-road').textContent = 'М-06';
+    $('drive-speed').textContent = 'демонстрація, пришвидшено';
+    status('Це приклад, а не ваше місце.');
+    demoTick(performance.now());
+  }
+
+  function start() {
+    open();
     if (!navigator.geolocation) return status('Геолокація недоступна.');
     status('Шукаю GPS…');
     keepAwake();
@@ -114,12 +201,13 @@ export function initDrive(button) {
     timer = setInterval(() => {
       if (here && Date.now() - here.time > 15000) status('Немає нових даних GPS: кілометр міг змінитися.');
     }, 5000);
-    $('drive-exit').focus();
   }
 
   function stop() {
     if (watch !== null) navigator.geolocation.clearWatch(watch);
     clearInterval(timer);
+    cancelAnimationFrame(frame);
+    demoStart = null;
     document.removeEventListener('visibilitychange', onVisible);
     lock?.release().catch(() => {});
     watch = lock = latest = null;
@@ -127,6 +215,7 @@ export function initDrive(button) {
   }
 
   function sosText() {
+    if (demoStart !== null) return 'Це демонстрація. Тут буде ваша траса, кілометр і координати.';
     if (!here) return 'Місце ще не визначене. Назвіть оператору найближчий населений пункт.';
     const road = here.ref ? `Траса ${here.ref}${here.km === null ? '' : `, ${here.km.toFixed(1)} км`}. ` : '';
     return `${road}Координати: ${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}`;
@@ -137,6 +226,8 @@ export function initDrive(button) {
   $('drive-sos').addEventListener('click', () => {
     $('sos-text').textContent = sosText();
     $('sos-share').textContent = navigator.share ? 'Надіслати моє місце' : 'Скопіювати моє місце';
+    // У демонстрації нікуди не дзвонимо й нічого не надсилаємо.
+    $('sos-call').hidden = $('sos-share').hidden = demoStart !== null;
     $('sos-card').hidden = false;
   });
   $('sos-close').addEventListener('click', () => ($('sos-card').hidden = true));
@@ -148,4 +239,6 @@ export function initDrive(button) {
       () => {},
     );
   });
+
+  return { demo };
 }

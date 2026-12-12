@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
@@ -128,4 +128,10 @@ test('пошук траси за номером і назвою', () => {
   assert.deepEqual(found('чоп'), ['М-06']);
   assert.deepEqual(found(''), ['М-06', 'М-16', 'Т-10-12']);
   assert.deepEqual(found('н'), []);
+});
+
+test('наступний стовпчик залежить від напрямку', () => {
+  assert.deepEqual(nextPost(127.4, 1), { post: 128, meters: 600 });
+  assert.deepEqual(nextPost(127.4, -1), { post: 127, meters: 400 });
+  assert.deepEqual(nextPost(127, -1), { post: 126, meters: 1000 });
 });

@@ -1,9 +1,26 @@
 :root {
+  color-scheme: light dark;
   --green: #0b5d3b;
+  --green-ink: #0b5d3b;
   --yellow: #ffcc00;
-  --ink: #1b1b1b;
+  --red: #c62828;
+  --ink: #17211b;
   --paper: #fff;
-  --muted: #5c5c5c;
+  --soft: #f1f4f1;
+  --line: #d5dcd6;
+  --muted: #5d6a61;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --green-ink: #7fd1a8;
+    --ink: #eef2ef;
+    --paper: #151b18;
+    --soft: #202824;
+    --line: #36423b;
+    --muted: #9fb0a5;
+  }
+  .leaflet-tile-pane, .leaflet-offline-pane { filter: brightness(.75) saturate(.85); }
 }
 
 * { box-sizing: border-box; }
@@ -12,67 +29,179 @@
 body {
   margin: 0;
   height: 100dvh;
+  overflow: hidden;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: minmax(0, 1fr) var(--sheet, 50dvh);
   font: 16px/1.4 system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }
 
-header {
+.stage { position: relative; min-height: 0; isolation: isolate; }
+#map { position: absolute; inset: 0; }
+.leaflet-bottom { bottom: 14px; }
+
+.topbar {
+  position: absolute;
+  z-index: 1000;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 16px;
-  background: var(--green);
-  color: #fff;
+  pointer-events: none;
 }
-h1 { margin: 0; font-size: 1.25rem; }
-h1 span { background: #fff; color: var(--green); border-radius: 4px; padding: 0 6px; }
+.topbar > * { pointer-events: auto; }
+h1 { margin: 0; font-size: 1rem; background: var(--green); color: #fff; border: 2px solid #fff; border-radius: 999px; padding: 6px 8px 6px 14px; }
+h1 span { display: inline-block; background: #fff; color: var(--green); border-radius: 999px; padding: 0 8px; }
 .sos {
-  background: #c62828;
+  background: var(--red);
   color: #fff;
   font-weight: 700;
   text-decoration: none;
-  border-radius: 6px;
-  padding: 6px 14px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 9px 16px;
 }
 
-#map { min-height: 0; }
-
-.panel {
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  display: grid;
-  gap: 10px;
-  max-height: 55dvh;
-  overflow: auto;
+/* Висувна панель */
+.sheet {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: -14px;
+  background: var(--paper);
+  border-radius: 20px 20px 0 0;
   border-top: 4px solid var(--yellow);
 }
+.grip { flex: none; min-height: 28px; background: none; border: 0; padding: 0; touch-action: none; cursor: grab; }
+.grip::before { content: ""; display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--line); }
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+}
 
-button, input { font: inherit; border-radius: 8px; min-height: 44px; }
+button, input { font: inherit; border-radius: 12px; min-height: 46px; }
 button {
-  border: 0;
+  border: 2px solid transparent;
   background: var(--green);
   color: #fff;
   font-weight: 600;
-  padding: 0 18px;
+  padding: 0 14px;
   cursor: pointer;
+  transition: transform .12s;
 }
-button.secondary { background: var(--yellow); color: var(--ink); }
-button.outline { background: var(--paper); color: var(--green); border: 2px solid var(--green); }
+button:active { transform: scale(.97); }
+button.secondary { background: var(--yellow); color: #17211b; }
+button.outline { background: var(--paper); color: var(--green-ink); border-color: var(--line); }
+button.night { background: #10141a; color: #ffcc00; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #1565c0; outline-offset: 2px; }
 body.busy button { opacity: .6; pointer-events: none; }
 
-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
-label { display: grid; gap: 2px; font-size: .8rem; color: var(--muted); }
-input { width: 100%; border: 1px solid #bbb; padding: 0 10px; color: var(--ink); }
+.actions { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.actions button, .row button { padding: 6px 8px; line-height: 1.2; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: #17211b; }
 
-#mark { grid-template-columns: 1fr 1fr; }
+form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+label { display: grid; gap: 2px; font-size: .8rem; color: var(--muted); min-width: 0; }
+input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(--ink); background: var(--soft); }
+#mark { grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 16px; padding: 12px; }
+#mark input { background: var(--paper); }
 #mark p { grid-column: 1 / -1; }
+
+/* Великий стовпчик */
+.post-card { display: flex; gap: 14px; align-items: center; }
+.post {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 104px;
+  padding: 8px 10px;
+  background: var(--green);
+  color: #fff;
+  border: 3px solid #fff;
+  outline: 3px solid var(--green);
+  border-radius: 14px;
+  margin: 3px;
+}
+.post-road { background: var(--red); border-radius: 6px; padding: 0 10px; font-weight: 700; font-size: .85rem; }
+.post .odometer { font-size: 2.8rem; font-weight: 700; }
+.post-metres { font-size: .8rem; }
+.post-about { display: grid; gap: 2px; min-width: 0; }
+.post-about strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.post-about span { color: var(--muted); font-size: .9rem; }
+.post-card:not([hidden]) ~ #result-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Цифри, що прокручуються, як на одометрі */
+.odometer { display: inline-flex; line-height: 1.1; height: 1.1em; overflow: hidden; font-variant-numeric: tabular-nums; }
+.odometer b { display: block; font-weight: inherit; height: 1.1em; }
+.odometer .digit span { display: block; white-space: pre; text-align: center; transition: transform .6s cubic-bezier(.3, 1.2, .5, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .odometer .digit span, button { transition: none; }
+}
+
+.result { display: grid; gap: 8px; }
+.result > strong { font-size: 1.15rem; line-height: 1.3; }
+.result p { margin: 0; color: var(--muted); font-size: .9rem; }
+.hint { margin: 0; font-size: .75rem; color: var(--muted); }
+
+/* Стрічка траси */
+.ribbon-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ribbon h2 { margin: 0; font-size: 1rem; }
+.ribbon-head span { font-size: .8rem; color: var(--muted); }
+.progress { height: 6px; margin: 6px 0; border-radius: 3px; background: var(--soft); overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--yellow); transition: width .5s; }
+#ribbon-list {
+  list-style: none;
+  margin: 0;
+  padding: 88px 0;
+  height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, transparent 26px, #4a4f4c 26px 39px, #fff 39px 41px, #4a4f4c 41px 54px, transparent 54px),
+    var(--soft);
+}
+#ribbon-list li { height: 44px; }
+#ribbon-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  min-height: 0;
+  padding: 0 12px 0 16px;
+  background: none;
+  color: var(--ink);
+  border: 0;
+  border-radius: 0;
+  font-weight: 400;
+  text-align: left;
+}
+.plate { min-width: 48px; text-align: center; background: var(--paper); border: 2px solid var(--green); border-radius: 7px; padding: 1px 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plate-own { background: var(--yellow); border-color: #17211b; color: #17211b; }
+.plate-known { background: var(--green); color: #fff; }
+.plate-calc { border-style: dashed; color: var(--green-ink); }
+#ribbon-list small { color: var(--muted); margin-left: 8px; }
+#ribbon-list [aria-current="true"] { background: rgba(255, 204, 0, .25); }
+#ribbon-list [aria-current="true"] .plate { transform: scale(1.15); }
 
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 #mine ul { list-style: none; margin: 0 0 8px; padding: 0; }
-#mine li { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #ddd; }
+#mine li { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 #mine button { flex: none; }
 
 .suggest {
@@ -80,10 +209,10 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 200px;
+  max-height: 220px;
   overflow: auto;
-  border: 1px solid #bbb;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 .suggest button {
   display: flex;
@@ -93,31 +222,28 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   text-align: left;
   background: var(--paper);
   color: var(--ink);
+  border: 0;
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
-  border-bottom: 1px solid #eee;
   font-weight: 400;
 }
-.suggest strong { flex: none; min-width: 6.5em; color: var(--green); }
+.suggest strong { flex: none; min-width: 6.5em; color: var(--green-ink); }
 .suggest .more { padding: 8px 12px; font-size: .8rem; color: var(--muted); }
 .suggest span { font-size: .8rem; color: var(--muted); }
 
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.row button { padding: 4px 8px; line-height: 1.2; }
-button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
-
-/* Позначки кілометрів: жовта своя, суцільна відома, пунктирна обчислена. */
+/* Позначки на карті: жовта своя, суцільна відома, пунктирна обчислена. */
 .km {
   display: grid;
   place-items: center;
-  background: var(--paper);
+  background: #fff;
   border: 2px solid var(--green);
-  border-radius: 5px;
+  border-radius: 6px;
   color: var(--green);
   font-weight: 700;
   font-size: .75rem;
 }
 .km-calc { border-style: dashed; }
-.km-own { background: var(--yellow); border-color: var(--ink); color: var(--ink); z-index: 1000 !important; }
+.km-own { background: var(--yellow); border-color: #17211b; color: #17211b; z-index: 1000 !important; }
 
 .road-label span {
   display: inline-block;
@@ -125,26 +251,51 @@ button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
   padding: 0 4px;
   border: 1px solid #888;
   border-radius: 4px;
-  background: var(--paper);
+  background: #fff;
+  color: #17211b;
   font: 600 .7rem/1.3 system-ui, sans-serif;
   white-space: nowrap;
 }
 
-.result { display: grid; gap: 6px; }
-.result strong { font-size: 1.2rem; }
-.result p { margin: 0; color: var(--muted); }
-.hint { margin: 0; font-size: .75rem; color: var(--muted); }
+/* Режим водіння: завжди темний, великі цифри. */
+.drive {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: #0d1116;
+  color: #f2f4f7;
+  text-align: center;
+}
+.drive p { margin: 0; }
+.drive-top { display: flex; justify-content: space-between; align-items: center; font-size: 1.4rem; font-weight: 700; }
+.drive-top button { background: #222a34; margin-left: auto; font-size: 1rem; }
+.drive-km { display: grid; justify-items: center; }
+.drive-km .odometer { font-size: min(28vw, 22vh); font-weight: 700; color: var(--yellow); }
+#drive-unit { color: #9aa4b2; }
+#drive-next { font-size: 1.3rem; }
+#drive-status { color: #9aa4b2; font-size: .9rem; min-height: 1.4em; }
+.drive-road { flex: 1; min-height: 0; width: 100%; }
+.drive-road .asphalt { fill: #1b222c; }
+.drive-road .edge { stroke: #f2f4f7; stroke-width: 2; fill: none; }
+.drive-road .dash { stroke: var(--yellow); stroke-width: 3; stroke-dasharray: 16 14; transition: stroke-dashoffset 1s linear; }
+.drive-road .stem { fill: #9aa4b2; }
+.drive-road .plate { fill: #2a78c8; }
+.drive-road text { fill: #fff; font-size: 13px; font-weight: 700; text-anchor: middle; }
+.drive-sos { background: none; border-color: #ff6b6b; color: #ff9a9a; min-height: 60px; font-size: 1.1rem; }
+.sos-card { position: absolute; inset: auto 0 0 0; display: grid; gap: 10px; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); background: #fff; color: #17211b; border-radius: 20px 20px 0 0; }
+.sos-card p { font-size: 1.3rem; font-weight: 700; user-select: text; }
+.sos-card .call { display: grid; place-items: center; min-height: 60px; border-radius: 12px; background: var(--red); color: #fff; font-weight: 700; font-size: 1.2rem; text-decoration: none; }
+.sos-card .outline { background: #fff; color: #17211b; border-color: #d5dcd6; }
 
 @media (min-width: 800px) {
-  body { grid-template-columns: 380px 1fr; grid-template-rows: auto 1fr; }
-  header { grid-column: 1 / -1; }
-  .panel {
-    grid-column: 1;
-    grid-row: 2;
-    align-content: start;
-    max-height: none;
-    border-top: 0;
-    border-right: 4px solid var(--yellow);
-  }
-  #map { grid-column: 2; grid-row: 2; }
+  body { grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .stage { grid-column: 2; grid-row: 1; }
+  .sheet { grid-column: 1; grid-row: 1; margin: 0; border-radius: 0; border-top: 0; border-right: 4px solid var(--yellow); }
+  .grip { display: none; }
+  .sheet-body { padding-top: 16px; }
+  .leaflet-bottom { bottom: 0; }
 }

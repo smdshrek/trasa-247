@@ -12,53 +12,110 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header>
-    <h1>Траса <span>247</span></h1>
-    <a href="tel:112" class="sos">112</a>
-  </header>
+  <div class="stage">
+    <main id="map" aria-label="Карта"></main>
+    <header class="topbar">
+      <h1>Траса <span>247</span></h1>
+      <a href="tel:112" class="sos">112</a>
+    </header>
+  </div>
 
-  <main id="map" aria-label="Карта"></main>
+  <section class="sheet" aria-label="Панель">
+    <button id="grip" type="button" class="grip" aria-label="Змінити висоту панелі"></button>
+    <div id="sheet-body" class="sheet-body">
+      <div id="result" class="result" hidden aria-live="polite">
+        <div id="post-card" class="post-card" hidden>
+          <div class="post">
+            <span id="post-road" class="post-road"></span>
+            <span id="post-km" class="odometer"></span>
+            <span id="post-metres" class="post-metres"></span>
+          </div>
+          <div class="post-about">
+            <strong id="post-name"></strong>
+            <span id="post-next"></span>
+          </div>
+        </div>
+        <strong id="result-title"></strong>
+        <p id="result-details"></p>
+        <button id="copy" type="button" class="secondary">Скопіювати для рятувальників</button>
+      </div>
 
-  <section class="panel">
-    <div id="result" class="result" hidden aria-live="polite">
-      <strong id="result-title"></strong>
-      <p id="result-details"></p>
-      <button id="copy" type="button" class="secondary">Скопіювати для рятувальників</button>
+      <div class="actions">
+        <button id="locate" type="button">На якому я кілометрі?</button>
+        <button id="drive" type="button" class="night">Режим водіння</button>
+      </div>
+      <div class="row">
+        <button id="at-post" type="button" class="secondary">Я біля стовпчика</button>
+        <button id="map-mark" type="button" class="outline" aria-pressed="false">Позначити на карті</button>
+      </div>
+
+      <form id="mark" novalidate hidden>
+        <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
+        <label>Число на стовпчику <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
+        <button type="submit">Зберегти</button>
+        <button id="mark-cancel" type="button" class="outline">Скасувати</button>
+        <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
+        <ul id="mark-road-list" class="suggest" aria-label="Траси" hidden></ul>
+      </form>
+
+      <section id="ribbon" class="ribbon" aria-label="Стрічка траси" hidden>
+        <div class="ribbon-head">
+          <h2 id="ribbon-title"></h2>
+          <span id="ribbon-count"></span>
+        </div>
+        <div class="progress" aria-hidden="true"><i id="ribbon-progress"></i></div>
+        <ol id="ribbon-list"></ol>
+      </section>
+
+      <form id="search" novalidate>
+        <label>Траса <input id="road" placeholder="М-06, Луцьк" autocomplete="off"></label>
+        <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
+        <button type="submit">Знайти</button>
+        <ul id="road-list" class="suggest" aria-label="Траси" hidden></ul>
+      </form>
+
+      <button id="fill" type="button" class="outline">Розставити стовпчики</button>
+
+      <details id="mine" hidden>
+        <summary>Мої стовпчики (<span id="mine-count">0</span>)</summary>
+        <ul id="mine-list"></ul>
+        <button id="export" type="button" class="outline">Вивантажити файлом</button>
+      </details>
+
+      <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
+      <button type="button" id="offline-map" class="outline" hidden></button>
     </div>
-
-    <button id="locate" type="button">На якому я кілометрі?</button>
-    <div class="row">
-      <button id="at-post" type="button" class="outline">Я біля стовпчика</button>
-      <button id="map-mark" type="button" class="outline" aria-pressed="false">Позначити на карті</button>
-    </div>
-
-    <form id="mark" novalidate hidden>
-      <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
-      <label>Число на стовпчику <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
-      <button type="submit">Зберегти</button>
-      <button id="mark-cancel" type="button" class="outline">Скасувати</button>
-      <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
-      <ul id="mark-road-list" class="suggest" aria-label="Траси" hidden></ul>
-    </form>
-
-    <form id="search" novalidate>
-      <label>Траса <input id="road" placeholder="Оберіть або впишіть" autocomplete="off"></label>
-      <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
-      <button type="submit">Знайти</button>
-      <ul id="road-list" class="suggest" aria-label="Траси" hidden></ul>
-    </form>
-
-    <button id="fill" type="button" class="outline">Розставити стовпчики</button>
-
-    <details id="mine" hidden>
-      <summary>Мої стовпчики (<span id="mine-count">0</span>)</summary>
-      <ul id="mine-list"></ul>
-      <button id="export" type="button" class="outline">Вивантажити файлом</button>
-    </details>
-
-    <p class="hint">Можна також торкнутися карти. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
-    <button type="button" id="offline-map" class="outline" hidden></button>
   </section>
+
+  <div id="drive-view" class="drive" role="dialog" aria-modal="true" aria-label="Режим водіння" hidden>
+    <div class="drive-top">
+      <span id="drive-road"></span>
+      <button id="drive-exit" type="button">Вийти</button>
+    </div>
+    <div class="drive-km">
+      <span id="drive-km" class="odometer"></span>
+      <span id="drive-unit">кілометр</span>
+    </div>
+    <p id="drive-next" aria-live="polite"></p>
+    <p id="drive-status"></p>
+    <svg class="drive-road" viewBox="0 0 200 180" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+      <path d="M86 4 L10 180 H190 L114 4 Z" class="asphalt"/>
+      <path d="M86 4 L10 180 M114 4 L190 180" class="edge"/>
+      <path id="drive-dash" d="M100 4 V180" class="dash"/>
+      <g id="drive-post" hidden>
+        <rect x="-2" y="0" width="4" height="14" class="stem"/>
+        <rect x="-16" y="-24" width="32" height="24" rx="3" class="plate"/>
+        <text id="drive-post-km" y="-8"></text>
+      </g>
+    </svg>
+    <button id="drive-sos" type="button" class="drive-sos">SOS: сказати, де я</button>
+    <div id="sos-card" class="sos-card" hidden>
+      <p id="sos-text"></p>
+      <a href="tel:112" class="call">Подзвонити 112</a>
+      <button id="sos-share" type="button">Надіслати моє місце</button>
+      <button id="sos-close" type="button" class="outline">Закрити</button>
+    </div>
+  </div>
 
   <script src="vendor/leaflet.js"></script>
   <script src="vendor/pmtiles.js"></script>

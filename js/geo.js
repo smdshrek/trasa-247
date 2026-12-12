@@ -238,6 +238,12 @@ export function locate(graph, position, posts) {
   };
 }
 
+// Наступний стовпчик і скільки до нього. direction: 1 — кілометри ростуть, -1 — спадають.
+export function nextPost(km, direction) {
+  const post = direction < 0 ? Math.ceil(km) - 1 : Math.floor(km) + 1;
+  return { post, meters: Math.round(Math.abs(post - km) * 10) * 100 };
+}
+
 // Шлях по дорозі між двома стовпчиками або null, якщо він не відповідає різниці кілометрів.
 function pathBetween(graph, low, high) {
   const lowSnaps = snap(graph, low), highSnaps = snap(graph, high);

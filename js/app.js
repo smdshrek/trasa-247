@@ -2,10 +2,12 @@ import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad
 import { readSaved, addSaved, removeSaved, verdict, exportText } from './field.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
+import { roll, initSheet, createRibbon } from './ui.js';
+import { initDrive } from './drive.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
-L.control.zoom({ position: 'topright' }).addTo(map);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
 const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -86,16 +88,47 @@ tiles.on('tileerror', needOwnMap);
 addEventListener('offline', needOwnMap);
 map.on('moveend', drawOwnMap);
 
+const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false }));
+initDrive($('drive'));
+
+// Стрічка траси веде карту за собою.
+const focus = L.layerGroup().addTo(map);
+const ribbon = createRibbon(
+  { section: $('ribbon'), title: $('ribbon-title'), count: $('ribbon-count'), progress: $('ribbon-progress'), list: $('ribbon-list') },
+  (post, close) => {
+    focus.clearLayers();
+    L.circleMarker([post.lat, post.lon], { radius: 16, color: '#17211b', weight: 3, fillColor: '#ffcc00', fillOpacity: 0.45, interactive: false }).addTo(focus);
+    map.setView([post.lat, post.lon], close ? 15 : Math.max(map.getZoom(), 13), { animate: false });
+  },
+);
+
 let shareText = '';
 let requestId = 0;
 
 function show(title, details = '', point = null) {
   $('result').hidden = false;
+  $('post-card').hidden = true;
+  $('sheet-body').scrollTop = 0;
   $('result-title').textContent = title;
   $('result-details').textContent = details;
   $('copy').hidden = !point;
   $('copy').textContent = 'Скопіювати для рятувальників';
   if (point) shareText = `${title}. Координати: ${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+}
+
+// Великий стовпчик над повідомленням: траса, кілометр і скільки до наступного.
+async function showPost(ref, km, note = '') {
+  const tenths = Math.round(km * 10);
+  const whole = Math.floor(tenths / 10);
+  const metres = (tenths % 10) * 100;
+  $('post-card').hidden = false;
+  $('post-road').textContent = ref;
+  roll($('post-km'), String(whole));
+  $('post-metres').textContent = metres ? `+ ${metres} м` : 'км';
+  $('post-next').textContent = note || (metres ? `До стовпчика ${whole + 1}: ${1000 - metres} м` : '');
+  $('post-name').textContent = '';
+  const road = (await roadCatalog().catch(() => [])).find((r) => r.ref === ref);
+  if ($('post-road').textContent === ref) $('post-name').textContent = road?.name ?? `Траса ${ref}`;
 }
 
 function pin(point, label, main = false) {
@@ -131,6 +164,7 @@ function whereAmI(position) {
     const { ref, found } = await estimate(position);
     if (!ref) return offRoad(position, await nearestPost(position));
     return () => {
+      setSheet('mid');
       map.setView([position.lat, position.lon], 14);
       pin(position, 'Ви тут', true);
       if (!found) {
@@ -145,6 +179,9 @@ function whereAmI(position) {
         const or = found.alternative === null ? '' : ` або ${found.alternative.toFixed(1)}`;
         show(`Траса ${ref}, ${found.km.toFixed(1)}${or} км`, `Відомий лише стовпчик ${found.post.km} км (за ${distance} км), тому напрямок відліку невідомий.`, position);
       }
+      const other = !found.sure && found.alternative !== null ? `Або ${found.alternative.toFixed(1)} км: напрямок невідомий` : '';
+      showPost(ref, found.km, other);
+      showRibbon(ref, found.km);
     };
   });
 }
@@ -183,9 +220,12 @@ function findKm(ref, km) {
     const sorted = [...posts].sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km));
     const nearest = sorted[0];
     const done = (point, details) => () => {
+      setSheet('mid');
       pin(point, `${ref}, ${km} км`, true);
       map.setView([point.lat, point.lon], 14);
       show(`Траса ${ref}, ${km} км`, details, point);
+      showPost(ref, km);
+      showRibbon(ref, km);
     };
     if (Math.abs(nearest.km - km) < 0.05) return done(nearest, nearest.own ? 'За стовпчиком, який ви записали.' : 'За стовпчиком з OpenStreetMap.');
 
@@ -273,6 +313,7 @@ async function openMark(position, extra, title, details = '') {
     $('mark-road').value = ref ?? (extra.via === 'map' ? $('mark-road').value : '');
     $('mark-km').value = '';
     $('mark').hidden = false;
+    setSheet('mid');
     show(title, details);
     $('mark-km').focus();
   } catch (error) {
@@ -336,6 +377,7 @@ $('mark').addEventListener('submit', async (event) => {
     closeMark();
     const entry = { time: new Date().toISOString(), ref, km, ...(spot ?? position), ...extra };
     addSaved(entry);
+    navigator.vibrate?.(60);
     renderSaved();
     marks.clearLayers();
     const filled = ways.length
@@ -354,7 +396,8 @@ let sectionId = 0;
 
 function drawSection() {
   section.clearLayers();
-  if (!current) return;
+  // Зовсім здалеку позначки злипаються в пляму.
+  if (!current || map.getZoom() < 9) return;
   // Здалеку показуємо кожен п’ятий чи десятий, щоб номери не налізали.
   const step = map.getZoom() >= 12 ? 1 : map.getZoom() >= 10 ? 5 : 10;
   for (const post of current.posts) {
@@ -376,7 +419,16 @@ function hideSection() {
   sectionId++;
   current = null;
   drawSection();
+  ribbon.hide();
+  focus.clearLayers();
   $('fill').textContent = 'Розставити стовпчики';
+}
+
+// Стрічка й позначки траси, якщо на ній відомо досить стовпчиків.
+async function showRibbon(ref, km = null) {
+  if ((await postsOnRoad(ref)).length < 2) return hideSection();
+  await showSection(ref).catch(() => hideSection());
+  if (km !== null && current?.ref === ref) ribbon.show(km);
 }
 
 // Малює стовпчики траси й повертає підсумок словами.
@@ -394,6 +446,7 @@ async function showSection(ref, { fit = false } = {}) {
   if (id !== sectionId) return '';
   current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
   $('fill').textContent = 'Сховати стовпчики';
+  ribbon.render(ref, current.posts);
   if (fit) {
     // Якщо є власні позначки, показуємо ділянку між ними, а не всю трасу.
     const own = known.filter((p) => p.own).map((p) => p.km);
@@ -409,9 +462,9 @@ async function showSection(ref, { fit = false } = {}) {
 
 $('fill').addEventListener('click', async () => {
   const typed = $('road').value.trim();
+  if (current && (!typed || normalizeRef(typed) === current.ref)) return hideSection();
   const ref = typed ? normalizeRef(typed) : readSaved().at(-1)?.ref;
   if (!ref) return show('Впишіть номер траси', 'Наприклад: М-06, у полі «Траса».');
-  if (current?.ref === ref) return hideSection();
   marks.clearLayers();
   show(`Розставляю стовпчики на ${ref}…`);
   try {
@@ -505,6 +558,9 @@ function attachPicker(input, list, onPick) {
     list.hidden = !found.length;
   };
   input.addEventListener('focus', () => {
+    // Клавіатура займає пів екрана, тому піднімаємо панель і поле.
+    setSheet('full');
+    input.closest('form').scrollIntoView({ block: 'start' });
     input.select();
     open();
   });
@@ -523,6 +579,8 @@ const highlight = L.layerGroup().addTo(map);
 async function showRoad(road) {
   highlight.clearLayers();
   const lines = await roadLines(road.ref);
+  // Спершу повертаємо карті місце, інакше вона прицілиться у вузьку смужку.
+  setSheet('mid');
   if (lines.length) {
     const drawn = L.polyline(lines.map((line) => line.map((p) => [p.lat, p.lon])), {
       color: '#1565c0',
@@ -532,8 +590,8 @@ async function showRoad(road) {
     }).addTo(highlight);
     map.fitBounds(drawn.getBounds(), { padding: [20, 20] });
   }
-  if (current && current.ref !== road.ref) hideSection();
   show(`Траса ${road.ref}`, [road.name, describe(road)].filter(Boolean).join(' · '));
+  showRibbon(road.ref);
 }
 
 attachPicker($('road'), $('road-list'), showRoad);

@@ -5,6 +5,7 @@
   "scripts": {
     "start": "python -m http.server 8247 --bind 127.0.0.1",
     "test": "node --test",
-    "data": "node scripts/build-data.mjs && node scripts/build-roads.mjs"
+    "data": "node scripts/build-data.mjs && node scripts/build-roads.mjs && node scripts/stamp-sw.mjs",
+    "stamp": "node scripts/stamp-sw.mjs"
   }
 }

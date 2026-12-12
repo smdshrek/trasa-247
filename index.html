@@ -43,6 +43,7 @@
       <form id="mark" novalidate hidden>
         <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
         <label>Число на стовпчику <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
+        <label id="mark-share-row" class="share" hidden><input id="mark-share" type="checkbox"> Додати в спільну базу (побачать усі після перевірки)</label>
         <button type="submit">Зберегти</button>
         <button id="mark-cancel" type="button" class="outline">Скасувати</button>
         <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
@@ -89,9 +90,11 @@
     <details id="mine" hidden>
       <summary>Мої стовпчики (<span id="mine-count">0</span>)</summary>
       <ul id="mine-list"></ul>
+      <button id="share-all" type="button" class="outline" hidden>Надіслати раніші в спільну базу</button>
       <button id="export" type="button" class="outline">Вивантажити файлом</button>
     </details>
     <p class="hint">Торкніться карти, щоб дізнатися кілометр у цьому місці. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
+    <p id="shared-hint" class="hint" hidden>Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу.</p>
   </dialog>
 
   <div id="drive-view" class="drive" role="dialog" aria-modal="true" aria-label="Режим водіння" hidden>

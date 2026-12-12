@@ -2,6 +2,7 @@
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locate, haversine, nextPost } from './geo.js';
 import { roadAt, surroundings } from './data.js';
+import { loadNear, sharedCount } from './shared.js';
 import { roll } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -109,11 +110,13 @@ export function initDrive(button) {
       clear();
       return status('Поруч немає траси з відомим номером.');
     }
-    if (!area || area.ref !== ref || haversine(area.center, position) > 10000) {
+    if (!area || area.ref !== ref || area.shared !== sharedCount() || haversine(area.center, position) > 10000) {
       const { ways, posts } = await surroundings(position, ref);
-      area = { ref, center: position, graph: buildGraph(ways), posts };
+      area = { ref, center: position, graph: buildGraph(ways), posts, shared: sharedCount() };
     }
     here.ref = ref;
+    // Не чекаємо сервер: коли прийдуть нові стовпчики, наступне місце порахуємо вже з ними.
+    loadNear(position, ref);
     const found = locate(area.graph, position, area.posts);
     if (!found) {
       clear(ref);

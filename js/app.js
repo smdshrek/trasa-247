@@ -1,5 +1,6 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
-import { readSaved, addSaved, removeSaved, verdict, exportText } from './field.js';
+import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
+import { sharing, loadNear, loadKm, sendPost } from './shared.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
@@ -168,7 +169,10 @@ function whereAmI(position) {
   show('Шукаю трасу…');
   run(async () => {
     const { ref, found } = await estimate(position);
-    if (!ref) return offRoad(position, await nearestPost(position));
+    if (!ref) {
+      await loadNear(position);
+      return offRoad(position, await nearestPost(position));
+    }
     return () => {
       setSheet('mid');
       map.setView([position.lat, position.lon], 14);
@@ -196,6 +200,7 @@ function whereAmI(position) {
 async function estimate(position) {
   const ref = await roadAt(position);
   if (!ref) return { ref: null, found: null };
+  await loadNear(position, ref);
   const { ways, posts } = await surroundings(position, ref);
   return { ref, found: locate(buildGraph(ways), position, posts) };
 }
@@ -220,6 +225,7 @@ function offRoad(position, post) {
 function findKm(ref, km) {
   show(`Шукаю ${ref}, ${km} км…`);
   run(async () => {
+    await loadKm(ref, km);
     const posts = await postsOnRoad(ref);
     if (!posts.length) {
       return () => show(`Траса ${ref}`, 'На цій трасі немає жодного відомого стовпчика.');
@@ -234,7 +240,8 @@ function findKm(ref, km) {
       showPost(ref, km);
       showRibbon(ref, km);
     };
-    if (Math.abs(nearest.km - km) < 0.05) return done(nearest, nearest.own ? 'За стовпчиком, який ви записали.' : 'За стовпчиком з OpenStreetMap.');
+    const source = nearest.own ? ', який ви записали' : nearest.shared ? ', який позначили користувачі' : ' з OpenStreetMap';
+    if (Math.abs(nearest.km - km) < 0.05) return done(nearest, `За стовпчиком${source}.`);
 
     const lows = sorted.filter((p) => p.km < km).slice(0, 3);
     const highs = sorted.filter((p) => p.km > km).slice(0, 3);
@@ -387,8 +394,11 @@ $('mark').addEventListener('submit', async (event) => {
       return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
     }
     closeMark();
-    const entry = { time: new Date().toISOString(), ref, km, ...(spot ?? position), ...extra };
+    // Без поля share лишаються позначки, про які ще не питали.
+    const share = sharing ? { share: $('mark-share').checked } : {};
+    const entry = { time: new Date().toISOString(), ref, km, ...(spot ?? position), ...extra, ...share };
     addSaved(entry);
+    if (entry.share) sendWaiting();
     navigator.vibrate?.(60);
     renderSaved();
     marks.clearLayers();
@@ -473,15 +483,46 @@ async function showSection(ref, { fit = false } = {}) {
 
 $('fill').addEventListener('click', hideSection);
 
+// Надсилає позначки, якими користувач вирішив поділитися. Без зв'язку вони чекають.
+let sendingNow = false;
+async function sendWaiting() {
+  if (!sharing || sendingNow) return;
+  sendingNow = true;
+  const tried = new Set();
+  try {
+    for (;;) {
+      const entry = readSaved().find((p) => p.share && !p.sent && !tried.has(p.time));
+      if (!entry) break;
+      tried.add(entry.time);
+      const outcome = await sendPost(entry);
+      if (outcome === 'later') break;
+      updateSaved(entry.time, { sent: outcome });
+    }
+  } finally {
+    sendingNow = false;
+  }
+  renderSaved();
+}
+addEventListener('online', sendWaiting);
+addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sendWaiting());
+
+const sharedState = ({ share, sent }) => {
+  if (!sharing || !share) return '';
+  if (sent === 'sent') return ' Надіслано в спільну базу.';
+  if (sent === 'refused') return ' Спільна база цей стовпчик не прийняла.';
+  return ' Чекає на надсилання.';
+};
+
 function renderSaved() {
   const list = readSaved();
+  $('share-all').hidden = !sharing || !list.some((p) => p.share === undefined);
   $('mine').hidden = !list.length;
   $('mine-count').textContent = list.length;
   $('mine-list').replaceChildren(
     ...list.reverse().map((entry) => {
       const item = document.createElement('li');
       const text = document.createElement('span');
-      text.textContent = `${entry.ref}, ${entry.km} км. ${verdict(entry)}`;
+      text.textContent = `${entry.ref}, ${entry.km} км. ${verdict(entry)}${sharedState(entry)}`;
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'outline';
@@ -501,6 +542,13 @@ function renderSaved() {
     }),
   );
 }
+
+// Позначене раніше йде в спільну базу лише після окремого натискання.
+$('share-all').addEventListener('click', () => {
+  for (const entry of readSaved()) if (entry.share === undefined) updateSaved(entry.time, { share: true });
+  renderSaved();
+  sendWaiting();
+});
 
 $('export').addEventListener('click', async () => {
   const name = `stovpchyky-${new Date().toISOString().slice(0, 10)}.json`;
@@ -644,3 +692,12 @@ drawOwnMap();
 showOfflineMap();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+if (sharing) {
+  // Ділитися людина вирішує сама; свій вибір не доводиться повторювати.
+  $('mark-share').checked = localStorage.getItem('trasa247:share') === 'yes';
+  $('mark-share').addEventListener('change', (event) => localStorage.setItem('trasa247:share', event.target.checked ? 'yes' : 'no'));
+  $('mark-share-row').hidden = false;
+  $('shared-hint').hidden = false;
+  sendWaiting();
+}

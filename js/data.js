@@ -1,6 +1,7 @@
 // Стовпчики та геометрія доріг із локальних файлів (див. scripts/).
 import { haversine, distanceToLine } from './geo.js';
 import { readSaved } from './field.js';
+import { sharedPosts } from './shared.js';
 
 const LATIN = { M: 'М', H: 'Н', P: 'Р', T: 'Т', O: 'О', C: 'С' };
 
@@ -79,11 +80,16 @@ function boxed(line) {
 }
 
 const basePosts = loader('../data/posts.json', (data) => data.posts);
-// Записані в дорозі стовпчики враховуються нарівні з тими, що з OpenStreetMap.
-const allPosts = async () => [
-  ...(await basePosts()),
-  ...readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true })),
-];
+// Записані в дорозі та спільні стовпчики враховуються нарівні з тими, що з OpenStreetMap.
+async function allPosts() {
+  const known = [
+    ...(await basePosts()),
+    ...readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true })),
+  ];
+  // Спільний стовпчик, який уже є тут (зокрема власний надісланий), удруге не беремо.
+  const extra = sharedPosts().filter((s) => !known.some((p) => p.ref === s.ref && p.km === s.km && haversine(p, s) < 200));
+  return [...known, ...extra];
+}
 const roadFile = (path) =>
   loader(path, (data) =>
     new Map(Object.entries(data.roads).map(([ref, lines]) => [ref, lines.map((l) => boxed(unpackLine(l)))])),

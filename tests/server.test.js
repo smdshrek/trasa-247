@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../server/worker.js';
+import { localDb } from '../server/local.mjs';
+
+const { limits, network } = worker;
+const SITE = 'https://site.example';
+const KEY = 'test-admin-key-0123456789';
+const newEnv = () => ({ DB: localDb(), SALT: 'test', ADMIN_KEY: KEY, ALLOWED_ORIGIN: SITE });
+
+async function call(env, path, { method = 'GET', body, origin = SITE, key, ip = '10.0.0.1' } = {}) {
+  const headers = { 'cf-connecting-ip': ip };
+  if (origin) headers.origin = origin;
+  if (key) headers.authorization = `Bearer ${key}`;
+  const response = await worker.fetch(
+    new Request(`https://api.example${path}`, { method, headers, body: body && JSON.stringify(body) }),
+    env,
+  );
+  return { status: response.status, headers: response.headers, data: await response.json().catch(() => null) };
+}
+
+const post = { ref: 'М-06', km: 773, lat: 48.4546, lon: 22.694 };
+const near = '/posts?lat=48.5&lon=22.7&ref=%D0%9C-06';
+const submit = (env, body = post, extra) => call(env, '/posts', { method: 'POST', body, ...extra });
+
+async function approveAll(env) {
+  const { data } = await call(env, '/admin/pending', { key: KEY });
+  await call(env, '/admin/approve', { method: 'POST', key: KEY, body: { ids: data.posts.map((p) => p.id) } });
+}
+
+test('новий стовпчик бачать усі лише після схвалення', async () => {
+  const env = newEnv();
+  assert.equal((await submit(env)).status, 200);
+  assert.deepEqual((await call(env, near)).data.posts, []);
+  await approveAll(env);
+  const { status, data, headers } = await call(env, near);
+  assert.equal(status, 200);
+  assert.deepEqual(data.posts, [post]);
+  assert.equal(headers.get('access-control-allow-origin'), SITE);
+});
+
+test('той самий стовпчик удруге не записується', async () => {
+  const env = newEnv();
+  await submit(env);
+  assert.equal((await submit(env, { ...post, lat: post.lat + 0.0005 })).data.known, true);
+  assert.equal((await call(env, '/admin/export', { key: KEY })).data.posts.length, 1);
+});
+
+test('далекі стовпчики не віддаються, а всю базу запитати нема як', async () => {
+  const env = newEnv();
+  await submit(env);
+  await submit(env, { ref: 'М-06', km: 500, lat: 50.3, lon: 28.6 });
+  await approveAll(env);
+  assert.equal((await call(env, near)).data.posts.length, 1);
+  assert.equal((await call(env, '/posts?ref=%D0%9C-06&km=520')).data.posts.length, 1);
+  assert.equal((await call(env, '/posts')).status, 400);
+  assert.equal((await call(env, '/posts?ref=%D0%9C-06')).status, 400);
+});
+
+test('чужий сайт і невірні дані відхиляються', async () => {
+  const env = newEnv();
+  assert.equal((await call(env, near, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await call(env, near, { origin: null })).status, 403);
+  for (const bad of [{ ...post, ref: '<b>' }, { ...post, km: -1 }, { ...post, km: '773' }, { ...post, lat: 10 }, null]) {
+    assert.equal((await submit(env, bad)).status, 400);
+  }
+});
+
+test('схвалювати й бачити чергу може лише власник', async () => {
+  const env = newEnv();
+  await submit(env);
+  assert.equal((await call(env, '/admin/pending')).status, 401);
+  assert.equal((await call(env, '/admin/export', { key: 'wrong' })).status, 401);
+  assert.equal((await call(env, '/admin/approve', { method: 'POST', body: { ids: [1] } })).status, 401);
+  // Без заданого ключа скриня власника зачинена для всіх.
+  assert.equal((await call({ ...env, ADMIN_KEY: '' }, '/admin/pending', { key: '' })).status, 401);
+});
+
+test('підбір ключа зупиняється, навіть якщо далі ключ правильний', async () => {
+  const env = newEnv();
+  let last;
+  for (let i = 0; i < limits.denied; i++) last = await call(env, '/admin/pending', { key: 'guess' });
+  assert.equal(last.status, 401);
+  assert.equal((await call(env, '/admin/pending', { key: 'guess' })).status, 429);
+  assert.equal((await call(env, '/admin/pending', { key: KEY })).status, 429);
+  assert.equal((await call(env, '/admin/pending', { key: KEY, ip: '10.0.0.9' })).status, 200);
+});
+
+test('надмірні запити з однієї адреси й від усіх разом зупиняються', async () => {
+  const env = newEnv();
+  let last;
+  for (let i = 0; i <= limits.write; i++) last = await submit(env, { ...post, km: i });
+  assert.equal(last.status, 429);
+  assert.equal((await call(env, near, { ip: '10.0.0.3' })).status, 200);
+  for (let i = limits.write; i < limits.total; i++) await submit(env, { ...post, km: 100 + i }, { ip: `10.1.${i >> 8}.${i & 255}` });
+  assert.equal((await submit(env, { ...post, km: 1999 }, { ip: '10.2.0.1' })).status, 429);
+});
+
+test('відхилене вдруге в чергу не потрапляє', async () => {
+  const env = newEnv();
+  await submit(env);
+  const { data } = await call(env, '/admin/pending', { key: KEY });
+  assert.equal(data.posts[0].sender.length, 6);
+  await call(env, '/admin/delete', { method: 'POST', key: KEY, body: { ids: [data.posts[0].id] } });
+  assert.equal((await submit(env)).data.known, true);
+  assert.deepEqual((await call(env, '/admin/pending', { key: KEY })).data.posts, []);
+  assert.deepEqual((await call(env, near)).data.posts, []);
+});
+
+test('власник бачить, що такий кілометр уже є деінде, і може прибрати схвалене', async () => {
+  const env = newEnv();
+  await submit(env);
+  await approveAll(env);
+  await submit(env, { ...post, lat: post.lat + 0.02 });
+  const { data } = await call(env, '/admin/pending', { key: KEY });
+  assert.ok(data.posts[0].twin > 2000);
+  const approved = await call(env, '/admin/approved?ref=%D0%9C-06', { key: KEY });
+  await call(env, '/admin/delete', { method: 'POST', key: KEY, body: { ids: [approved.data.posts[0].id] } });
+  assert.deepEqual((await call(env, near)).data.posts, []);
+});
+
+test('адреси IPv6 однієї мережі рахуються разом', () => {
+  assert.equal(network('2001:db8:1:200:aaaa::1'), network('2001:db8:1:2ff::ffff'));
+  assert.notEqual(network('2001:db8:1:200::1'), network('2001:db8:1:300::1'));
+  assert.equal(network('10.1.2.3'), '10.1.2.3');
+});

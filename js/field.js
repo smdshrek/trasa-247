@@ -23,6 +23,10 @@ export function addSaved(entry, store = device()) {
   write([...rest, entry], store);
 }
 
+export function updateSaved(time, patch, store = device()) {
+  write(readSaved(store).map((p) => (p.time === time ? { ...p, ...patch } : p)), store);
+}
+
 export function removeSaved(time, store = device()) {
   write(readSaved(store).filter((p) => p.time !== time), store);
 }

@@ -238,8 +238,8 @@ export function locate(graph, position, posts) {
   };
 }
 
-// Точка на шляху між двома стовпчиками, що відповідає кілометру km.
-export function pointBetween(graph, low, high, km) {
+// Шлях по дорозі між двома стовпчиками або null, якщо він не відповідає різниці кілометрів.
+function pathBetween(graph, low, high) {
   const lowSnaps = snap(graph, low), highSnaps = snap(graph, high);
   if (!lowSnaps.length || !highSnaps.length) return null;
   const from = distancesFrom(graph, lowSnaps);
@@ -248,11 +248,13 @@ export function pointBetween(graph, low, high, km) {
 
   const path = [];
   for (let n = end.node; n; n = from.prev.get(n)) path.unshift(graph.points.get(n));
-  path.unshift(low);
-  path.push(high);
+  return [low, ...path, high];
+}
 
+// Точка на частці share (від 0 до 1) довжини шляху.
+function alongPath(path, share) {
   const total = path.slice(1).reduce((sum, p, i) => sum + haversine(path[i], p), 0);
-  let left = (total * (km - low.km)) / (high.km - low.km);
+  let left = total * share;
   for (let i = 1; i < path.length; i++) {
     const len = haversine(path[i - 1], path[i]);
     if (left <= len && len > 0) {
@@ -264,5 +266,44 @@ export function pointBetween(graph, low, high, km) {
     }
     left -= len;
   }
-  return { lat: high.lat, lon: high.lon };
+  const { lat, lon } = path[path.length - 1];
+  return { lat, lon };
+}
+
+// Точка на шляху між двома стовпчиками, що відповідає кілометру km.
+export function pointBetween(graph, low, high, km) {
+  const path = pathBetween(graph, low, high);
+  return path && alongPath(path, (km - low.km) / (high.km - low.km));
+}
+
+// Усі цілі кілометри між відомими стовпчиками однієї траси.
+// graphFor(low, high) дає граф дороги між двома стовпчиками.
+// gaps: ділянки, де порахувати не вдалося.
+export async function fillSection(known, graphFor, maxGap = 40) {
+  const same = (a, b) => a.km === b.km && haversine(a, b) < 1000;
+  const list = [...known]
+    .sort((a, b) => a.km - b.km || Number(!!b.own) - Number(!!a.own))
+    .filter((p, i, all) => !all.slice(0, i).some((q) => same(p, q)));
+
+  const posts = [], gaps = [];
+  for (let i = 0; i < list.length - 1; ) {
+    const low = list[i];
+    let next = 0;
+    // Якщо сусідній стовпчик не сходиться з дорогою (помилковий), пробуємо кілька наступних.
+    for (let j = i + 1; j < list.length && j <= i + 3 && !next; j++) {
+      const high = list[j];
+      if (high.km - low.km > maxGap) break;
+      if (haversine(low, high) > (high.km - low.km) * 1200 + 500) continue;
+      const path = pathBetween(await graphFor(low, high), low, high);
+      if (!path) continue;
+      for (let km = Math.floor(low.km) + 1; km < high.km; km++) {
+        const post = { ...alongPath(path, (km - low.km) / (high.km - low.km)), km };
+        if (!list.some((q) => same(q, post))) posts.push(post);
+      }
+      next = j;
+    }
+    if (!next && Math.floor(low.km) + 1 < list[i + 1].km) gaps.push([low.km, list[i + 1].km]);
+    i = next || i + 1;
+  }
+  return { posts, gaps };
 }

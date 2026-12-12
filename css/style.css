@@ -75,6 +75,24 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 #mine li { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #ddd; }
 #mine button { flex: none; }
 
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row button { padding: 4px 8px; line-height: 1.2; }
+button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
+
+/* Позначки кілометрів: жовта своя, суцільна відома, пунктирна обчислена. */
+.km {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  border: 2px solid var(--green);
+  border-radius: 5px;
+  color: var(--green);
+  font-weight: 700;
+  font-size: .75rem;
+}
+.km-calc { border-style: dashed; }
+.km-own { background: var(--yellow); border-color: var(--ink); color: var(--ink); z-index: 1000 !important; }
+
 .result { display: grid; gap: 6px; }
 .result strong { font-size: 1.2rem; }
 .result p { margin: 0; color: var(--muted); }

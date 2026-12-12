@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
 
@@ -99,4 +99,20 @@ test('порівняння показу з числом на стовпчику'
   assert.equal(verdict(entry), 'Застосунок показував 802.6 км, різниця 0.4 км.');
   assert.match(verdict({ ...entry, shown: null }), /не називав/);
   assert.match(verdict({ ...entry, ref: 'Н-09' }), /іншу трасу/);
+});
+
+test('між двома стовпчиками розставляються всі кілометри', async () => {
+  const graph = buildGraph(road);
+  const { posts, gaps } = await fillSection([post(1000, 11), post(8000, 18)], () => graph);
+  assert.deepEqual(posts.map((p) => p.km), [12, 13, 14, 15, 16, 17]);
+  near(haversine(posts[3], at(5000)), 0, 60);
+  assert.deepEqual(gaps, []);
+});
+
+test('помилковий стовпчик пропускається, а недосяжна ділянка названа', async () => {
+  const graph = buildGraph(road);
+  const wrong = await fillSection([post(1000, 11), post(9000, 12), post(5000, 15)], () => graph);
+  assert.deepEqual(wrong.posts.map((p) => p.km), [12, 13, 14]);
+  const far = await fillSection([post(1000, 11), post(8000, 90)], () => graph);
+  assert.deepEqual(far, { posts: [], gaps: [[11, 90]] });
 });

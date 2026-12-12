@@ -27,7 +27,10 @@
     </div>
 
     <button id="locate" type="button">На якому я кілометрі?</button>
-    <button id="at-post" type="button" class="outline">Я біля стовпчика</button>
+    <div class="row">
+      <button id="at-post" type="button" class="outline">Я біля стовпчика</button>
+      <button id="map-mark" type="button" class="outline" aria-pressed="false">Позначити на карті</button>
+    </div>
 
     <form id="mark" novalidate hidden>
       <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
@@ -42,6 +45,8 @@
       <label>Кілометр <input id="km" placeholder="120" inputmode="decimal" autocomplete="off"></label>
       <button type="submit">Знайти</button>
     </form>
+
+    <button id="fill" type="button" class="outline">Розставити стовпчики</button>
 
     <details id="mine" hidden>
       <summary>Мої стовпчики (<span id="mine-count">0</span>)</summary>

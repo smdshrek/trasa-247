@@ -28,7 +28,8 @@ export function removeSaved(time, store = device()) {
 }
 
 // Як показ застосунку збігся з числом на стовпчику.
-export function verdict({ ref, km, shown }) {
+export function verdict({ ref, km, shown, via }) {
+  if (via === 'map') return 'Позначено на карті.';
   if (!shown) return 'Застосунок тут кілометра не називав.';
   if (shown.ref !== ref) return `Застосунок визначив іншу трасу: ${shown.ref}.`;
   if (!shown.sure) {

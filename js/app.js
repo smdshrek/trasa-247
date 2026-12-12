@@ -1,4 +1,4 @@
-import { buildGraph, locate, pointBetween, haversine, closestOnRoad } from './geo.js';
+import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, removeSaved, verdict, exportText } from './field.js';
 import { normalizeRef, roadAt, roadAround, surroundings, postsOnRoad, nearestPost } from './data.js';
 
@@ -143,7 +143,17 @@ $('locate').addEventListener('click', () => {
   );
 });
 
-map.on('click', ({ latlng }) => whereAmI({ lat: latlng.lat, lon: latlng.lng }));
+map.on('click', ({ latlng }) => {
+  const position = { lat: latlng.lat, lon: latlng.lng };
+  if (!marking) return whereAmI(position);
+  // Здалеку пальцем у дорогу не влучити, тому спершу наближаємо.
+  if (map.getZoom() < 13) {
+    map.setView(latlng, 14);
+    return show('Наблизив карту', 'Торкніться точно місця стовпчика.');
+  }
+  closeMark();
+  openMark(position, { via: 'map' }, 'Яке число на цьому стовпчику?');
+});
 
 $('search').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -163,9 +173,10 @@ $('copy').addEventListener('click', async () => {
   }
 });
 
-// Запис стовпчика в дорозі. Місце фіксується в мить натискання, поки ви поруч.
+// Запис стовпчика: в дорозі (місце фіксується в мить натискання) або дотиком по карті.
 let pending = null;
 let markId = 0;
+let marking = false;
 
 function closeMark() {
   markId++;
@@ -173,35 +184,58 @@ function closeMark() {
   $('mark').hidden = true;
 }
 
+// Відкриває форму для стовпчика в точці position. extra: звідки взялася точка.
+async function openMark(position, extra, title, details = '') {
+  const id = markId;
+  try {
+    const { ref, found } = await estimate(position);
+    if (id !== markId) return;
+    const shown = found && { ref, km: found.km, sure: found.sure, alternative: found.alternative ?? null };
+    pending = { position, extra: { ...extra, shown } };
+    marks.clearLayers();
+    pin(position, 'Новий стовпчик', true);
+    // У режимі карти номер траси лишається з попереднього разу, якщо тут його не видно.
+    $('mark-road').value = ref ?? (extra.via === 'map' ? $('mark-road').value : '');
+    $('mark-km').value = '';
+    $('mark').hidden = false;
+    show(title, details);
+    $('mark-km').focus();
+  } catch (error) {
+    show('Не вдалося', error.message);
+  }
+}
+
 $('at-post').addEventListener('click', () => {
   if (!navigator.geolocation) return show('Геолокація недоступна', 'Без неї стовпчик записати не вийде.');
-  closeMark();
+  setMarking(false);
   const id = markId;
   show('Визначаю ваше місце…', 'Стійте біля стовпчика.');
   navigator.geolocation.getCurrentPosition(
-    async ({ coords }) => {
+    ({ coords }) => {
       if (id !== markId) return;
-      if (coords.accuracy > 50) {
-        return show('Сигнал GPS ще неточний', `Похибка близько ${Math.round(coords.accuracy)} м. Зачекайте й натисніть ще раз.`);
+      const accuracy = Math.round(coords.accuracy);
+      if (accuracy > 50) {
+        return show('Сигнал GPS ще неточний', `Похибка близько ${accuracy} м. Зачекайте й натисніть ще раз.`);
       }
       const position = { lat: coords.latitude, lon: coords.longitude };
-      try {
-        const { ref, found } = await estimate(position);
-        if (id !== markId) return;
-        const shown = found && { ref, km: found.km, sure: found.sure, alternative: found.alternative ?? null };
-        pending = { position, accuracy: Math.round(coords.accuracy), shown };
-        $('mark-road').value = ref ?? '';
-        $('mark-km').value = '';
-        $('mark').hidden = false;
-        show('Що написано на стовпчику?', `Місце запам’ятав, точність GPS ±${pending.accuracy} м.`);
-        $('mark-km').focus();
-      } catch (error) {
-        show('Не вдалося', error.message);
-      }
+      openMark(position, { accuracy, gps: [position.lat, position.lon] }, 'Що написано на стовпчику?', `Місце запам’ятав, точність GPS ±${accuracy} м.`);
     },
     () => show('Немає доступу до геолокації', 'Без неї стовпчик записати не вийде.'),
     { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 },
   );
+});
+
+function setMarking(on) {
+  closeMark();
+  marking = on;
+  $('map-mark').setAttribute('aria-pressed', on);
+  $('map-mark').textContent = on ? 'Завершити позначення' : 'Позначити на карті';
+}
+
+$('map-mark').addEventListener('click', () => {
+  setMarking(!marking);
+  if (marking) show('Торкніться карти там, де стоїть стовпчик', 'Позначте два або більше на одній трасі, і решта розставиться сама.');
+  else $('result').hidden = true;
 });
 
 $('mark-cancel').addEventListener('click', () => {
@@ -212,32 +246,103 @@ $('mark-cancel').addEventListener('click', () => {
 $('mark').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!pending) return;
-  const { position, accuracy, shown } = pending;
+  const { position, extra } = pending;
   const ref = normalizeRef($('mark-road').value);
   const km = parseFloat($('mark-km').value.replace(',', '.'));
   if (!ref) return show('Незрозумілий номер траси', 'Приклади: М-06, Н-11, Т-10-12.');
   if (!(km >= 0 && km <= 2000)) return show('Вкажіть кілометр зі стовпчика', 'Наприклад: 120.');
-  closeMark();
   try {
     const ways = await roadAround(position, ref, 1000);
-    // Ставимо стовпчик на саму дорогу, щоб похибка GPS не заважала обчисленням.
-    const spot = closestOnRoad(ways, position) ?? position;
-    const entry = {
-      time: new Date().toISOString(),
-      ref,
-      km,
-      lat: spot.lat,
-      lon: spot.lon,
-      gps: [position.lat, position.lon],
-      accuracy,
-      shown,
-    };
+    // Ставимо стовпчик на саму дорогу, щоб неточність не заважала обчисленням.
+    const spot = closestOnRoad(ways, position);
+    if (extra.via === 'map' && ways.length && !spot) {
+      return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
+    }
+    closeMark();
+    const entry = { time: new Date().toISOString(), ref, km, ...(spot ?? position), ...extra };
     addSaved(entry);
     renderSaved();
-    const note = ways.length ? '' : ' Геометрії цієї траси тут немає, тому обчислення вздовж неї не покращаться.';
-    show(`Збережено: ${ref}, ${km} км`, verdict(entry) + note);
+    marks.clearLayers();
+    const filled = ways.length
+      ? await showSection(ref)
+      : 'Геометрії цієї траси тут немає, тому розставити стовпчики вздовж неї не вийде.';
+    show(`Збережено: ${ref}, ${km} км`, `${verdict(entry)} ${filled}`);
   } catch {
     show('Не вдалося зберегти', 'Перевірте, чи браузер дозволяє зберігати дані (не приватний режим).');
+  }
+});
+
+// Стовпчики ділянки: відомі та розставлені між ними.
+const section = L.layerGroup().addTo(map);
+let current = null;
+let sectionId = 0;
+
+function drawSection() {
+  section.clearLayers();
+  if (!current) return;
+  // Здалеку показуємо кожен п’ятий чи десятий, щоб номери не налізали.
+  const step = map.getZoom() >= 12 ? 1 : map.getZoom() >= 10 ? 5 : 10;
+  for (const post of current.posts) {
+    if (!post.own && Math.round(post.km) % step) continue;
+    const label = document.createElement('span');
+    label.textContent = post.km;
+    const kind = post.own ? 'own' : post.calculated ? 'calc' : 'known';
+    L.marker([post.lat, post.lon], {
+      icon: L.divIcon({ html: label, className: `km km-${kind}`, iconSize: [34, 22] }),
+      // Дотик крізь позначку дістається карті.
+      interactive: false,
+      keyboard: false,
+    }).addTo(section);
+  }
+}
+map.on('zoomend', drawSection);
+
+function hideSection() {
+  sectionId++;
+  current = null;
+  drawSection();
+  $('fill').textContent = 'Розставити стовпчики';
+}
+
+// Малює стовпчики траси й повертає підсумок словами.
+async function showSection(ref, { fit = false } = {}) {
+  const id = ++sectionId;
+  const known = await postsOnRoad(ref);
+  if (known.length < 2) {
+    if (id === sectionId) hideSection();
+    return `Позначте ще ${2 - known.length === 2 ? 'два стовпчики' : 'один стовпчик'} на трасі ${ref}, і решта розставиться сама.`;
+  }
+  const { posts, gaps } = await fillSection(known, async (low, high) => {
+    const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
+    return buildGraph(await roadAround(middle, ref, Math.round(haversine(low, high) / 2 + 5000)));
+  });
+  if (id !== sectionId) return '';
+  current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
+  $('fill').textContent = 'Сховати стовпчики';
+  if (fit) {
+    // Якщо є власні позначки, показуємо ділянку між ними, а не всю трасу.
+    const own = known.filter((p) => p.own).map((p) => p.km);
+    const inView = own.length > 1 ? current.posts.filter((p) => p.km >= Math.min(...own) && p.km <= Math.max(...own)) : current.posts;
+    map.fitBounds(inView.map((p) => [p.lat, p.lon]), { padding: [30, 30], maxZoom: 14 });
+  }
+  drawSection();
+  const missing = gaps.length
+    ? ` Без даних між: ${gaps.slice(0, 3).map(([a, b]) => `${a} і ${b}`).join('; ')}${gaps.length > 3 ? ' та інші' : ''} км.`
+    : '';
+  return `По всій трасі: розставлено ${posts.length}, відомих ${known.length}.${missing}`;
+}
+
+$('fill').addEventListener('click', async () => {
+  const typed = $('road').value.trim();
+  const ref = typed ? normalizeRef(typed) : readSaved().at(-1)?.ref;
+  if (!ref) return show('Впишіть номер траси', 'Наприклад: М-06, у полі «Траса».');
+  if (current?.ref === ref) return hideSection();
+  marks.clearLayers();
+  show(`Розставляю стовпчики на ${ref}…`);
+  try {
+    show(`Траса ${ref}`, await showSection(ref, { fit: true }));
+  } catch (error) {
+    show('Не вдалося', error.message);
   }
 });
 
@@ -262,6 +367,7 @@ function renderSaved() {
         }
         removeSaved(entry.time);
         renderSaved();
+        if (current) showSection(current.ref);
       });
       item.append(text, remove);
       return item;

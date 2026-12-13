@@ -9,7 +9,7 @@ const CONFIG = 'trasa247:config';
 const store = () => globalThis.localStorage;
 const found = new Map();
 const asked = new Map();
-const REF = /^([МНР]-\d\d|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
+const REF = /^([МНР]-\d\d(-\d\d)?|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
 // Після невдачі чекаємо, щоб у дорозі не засипати сервер запитами.
 let pausedUntil = 0;
 const pause = (ms) => {

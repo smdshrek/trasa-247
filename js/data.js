@@ -5,7 +5,7 @@ import { sharedPosts } from './shared.js';
 
 const LATIN = { M: 'М', H: 'Н', P: 'Р', T: 'Т', O: 'О', C: 'С' };
 
-// «m06», «М 06», «т1012» → «М-06», «Т-10-12». Повертає null, якщо це не номер траси.
+// «m06», «М 06», «т1012», «м1001» → «М-06», «Т-10-12», «М-10-01». Повертає null, якщо це не номер траси.
 export function normalizeRef(input) {
   const s = String(input).toUpperCase().replace(/[^0-9A-ZА-ЯІЇЄҐ]/g, '');
   const match = s.match(/^([МНРТОСMHPTOC])(\d+)$/);
@@ -16,6 +16,8 @@ export function normalizeRef(input) {
     if (digits.length !== 4 && digits.length !== 6) return null;
     return `${letter}-${digits.match(/\d\d/g).join('-')}`;
   }
+  // Чотири цифри: відгалуження державної дороги, як-от Львівська кільцева М-10-01.
+  if (digits.length === 4) return `${letter}-${digits.slice(0, 2)}-${digits.slice(2)}`;
   if (digits.length > 2) return null;
   return `${letter}-${digits.padStart(2, '0')}`;
 }
@@ -126,6 +128,11 @@ const CATEGORIES = 'МНРТОС';
 const byNumber = (a, b) =>
   CATEGORIES.indexOf(a.ref[0]) - CATEGORIES.indexOf(b.ref[0]) || a.ref.localeCompare(b.ref, 'uk');
 
+// Головніша траса: вища категорія, а в межах державних основна раніше за відгалуження (М-11 перед М-10-01).
+const branch = ({ ref }) => Number('МНР'.includes(ref[0]) && ref.length > 4);
+const byImportance = (a, b) =>
+  CATEGORIES.indexOf(a.ref[0]) - CATEGORIES.indexOf(b.ref[0]) || branch(a) - branch(b) || byNumber(a, b);
+
 // Список трас, які знає застосунок, із кількістю стовпчиків на кожній.
 export async function roadCatalog() {
   const [roads, posts, names] = await Promise.all([allRoads(), allPosts(), allNames().catch(() => ({}))]);
@@ -149,7 +156,8 @@ export function searchRoads(catalog, query) {
   const compact = text.replace(/[^0-9a-zа-яіїєґ]/g, '').replace(/^[mhptoc]/, (c) => LATIN[c.toUpperCase()].toLowerCase());
   return catalog.filter(({ ref, name }) => {
     const full = ref.replaceAll('-', '').toLowerCase();
-    const short = full.replace(/^(\D)0/, '$1');
+    // У відгалуження скорочуємо лише номер основної траси, інакше «м10» знаходило б і М-01-01.
+    const short = (branch({ ref }) ? full.slice(0, 3) : full).replace(/^(\D)0/, '$1');
     return full.startsWith(compact) || short.startsWith(compact) || !!name?.toLowerCase().includes(text);
   });
 }
@@ -193,7 +201,7 @@ export async function roadsAt(position, radius = 150, same = 20) {
     }
   }
   const closest = Math.min(...found.map((road) => road.meters));
-  return [...new Set(found.filter((road) => road.meters <= closest + same).sort(byNumber).map((road) => road.ref))];
+  return [...new Set(found.filter((road) => road.meters <= closest + same).sort(byImportance).map((road) => road.ref))];
 }
 
 // Головна з трас біля точки, або null.

@@ -52,6 +52,7 @@ test('номери трас', () => {
   assert.equal(normalizeRef('m06'), 'М-06');
   assert.equal(normalizeRef('н 11'), 'Н-11');
   assert.equal(normalizeRef('Т-10-12'), 'Т-10-12');
+  assert.equal(normalizeRef('м-10-01'), 'М-10-01');
   assert.equal(normalizeRef('E40'), null);
   assert.equal(normalizeRef('М-06"]'), 'М-06');
   assert.equal(roadRef('E40;М-06'), 'М-06');

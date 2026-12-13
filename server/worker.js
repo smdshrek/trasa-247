@@ -19,7 +19,7 @@ const SESSION_SECONDS = { app: 180 * 86400, admin: 7 * 86400 };
 const LOGIN_SECONDS = 600; // стільки є на сторінку Google
 const GRANT_SECONDS = 120; // стільки живе одноразовий код після повернення
 
-const REF = /^([МНР]-\d\d|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
+const REF = /^([МНР]-\d\d(-\d\d)?|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {

@@ -462,12 +462,16 @@ function drawSection() {
   // Телефон показує всю трасу дрібніше, ніж комп'ютер, тому позначки потрібні й там.
   const step = zoom >= 12 ? 1 : zoom >= 10 ? 5 : zoom >= 9 ? 10 : zoom >= 8 ? 20 : 50;
   for (const post of current.posts) {
-    if (!post.own && Math.round(post.km) % step) continue;
+    // Записане людиною біля стовпчика видно на будь-якому масштабі.
+    const recorded = post.own || post.shared;
+    if (!recorded && Math.round(post.km) % step) continue;
     const label = document.createElement('span');
     label.textContent = post.km;
-    const kind = post.own ? 'own' : post.calculated ? 'calc' : 'known';
+    const kind = post.own ? 'own' : post.shared ? 'shared' : post.calculated ? 'calc' : 'known';
     L.marker([post.lat, post.lon], {
-      icon: L.divIcon({ html: label, className: `km km-${kind}`, iconSize: [34, 22] }),
+      icon: L.divIcon({ html: label, className: `km km-${kind}`, iconSize: recorded ? [42, 30] : kind === 'calc' ? [28, 18] : [34, 22] }),
+      // Записані лежать поверх згенерованих, щоб ті їх не закривали.
+      zIndexOffset: recorded ? 1000 : 0,
       // Дотик крізь позначку дістається карті.
       interactive: false,
       keyboard: false,

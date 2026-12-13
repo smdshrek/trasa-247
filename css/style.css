@@ -248,9 +248,9 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
   text-align: left;
 }
 .plate { min-width: 48px; text-align: center; background: var(--paper); border: 2px solid var(--green); border-radius: 7px; padding: 1px 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.plate-own { background: var(--yellow); border-color: #17211b; color: #17211b; }
+.plate-own, .plate-shared { background: var(--yellow); border: 3px solid #17211b; color: #17211b; font-weight: 800; }
 .plate-known { background: var(--green); color: #fff; }
-.plate-calc { border-style: dashed; color: var(--green-ink); }
+.plate-calc { border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; font-size: .85rem; }
 #ribbon-list small { color: var(--muted); margin-left: 16px; font-family: system-ui, sans-serif; }
 #ribbon-list li.gap { border-bottom: 2px dashed var(--muted); }
 #ribbon-list .car { position: absolute; right: 12px; height: 22px; margin: 0; padding: 0 12px; display: grid; place-items: center; border-radius: 11px; background: var(--yellow); color: #17211b; font-size: .75rem; font-weight: 700; pointer-events: none; transition: top .5s; }
@@ -289,7 +289,8 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .suggest .more { padding: 8px 12px; font-size: .8rem; color: var(--muted); }
 .suggest span { font-size: .8rem; color: var(--muted); }
 
-/* Позначки на карті: жовта своя, суцільна відома, пунктирна обчислена. */
+/* Позначки на карті: велика жовта записана людиною біля стовпчика (своя чи схвалена),
+   зелена з OpenStreetMap, дрібна сіра пунктирна обчислена. */
 .km {
   display: grid;
   place-items: center;
@@ -300,8 +301,9 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   font-weight: 700;
   font-size: .75rem;
 }
-.km-calc { border-style: dashed; }
-.km-own { background: var(--yellow); border-color: #17211b; color: #17211b; z-index: 1000 !important; }
+.km-known { background: var(--green); border-color: #fff; color: #fff; }
+.km-calc { background: rgba(255, 255, 255, .85); border: 1px dashed #5d6a61; color: #4a554e; font-weight: 500; font-size: .65rem; }
+.km-own, .km-shared { background: var(--yellow); border: 3px solid #17211b; color: #17211b; font-size: .95rem; font-weight: 800; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
 
 .road-label span {
   display: inline-block;

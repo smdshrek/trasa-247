@@ -222,9 +222,10 @@ input, button { font: inherit; padding: 10px 14px; }
 li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #ddd; }
 ul { list-style: none; padding: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.keep { display: flex; gap: 8px; align-items: center; width: 100%; }
 </style>
 <h1>Нові стовпчики</h1>
-<form id="login" class="row"><input id="key" type="password" autocomplete="current-password" placeholder="Ключ власника" required><button>Показати чергу</button></form>
+<form id="login" class="row"><input id="key" type="password" autocomplete="current-password" placeholder="Ключ власника" required><button>Показати чергу</button><label class="keep"><input id="keep" type="checkbox"> Запам'ятати на цьому пристрої</label></form>
 <p id="status"></p>
 <div id="tools" hidden>
   <form id="find" class="row"><input id="road" placeholder="Траса, напр. М-06" autocomplete="off"><button>Показати схвалені</button></form>
@@ -234,6 +235,7 @@ ul { list-style: none; padding: 0; }
 </div>
 <script nonce="${nonce}">
 const $ = (id) => document.getElementById(id);
+const STORE = 'trasa247:admin-key';
 let key = '';
 async function call(path, ids) {
   const response = await fetch(path, {
@@ -242,6 +244,8 @@ async function call(path, ids) {
     body: ids ? JSON.stringify({ ids }) : undefined,
   });
   const data = await response.json();
+  // Ключ змінили: збережений більше не пробуємо, щоб не витратити спроби.
+  if (response.status === 401) localStorage.removeItem(STORE);
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -285,7 +289,13 @@ const guard = (work) => async (event) => {
   event.preventDefault();
   try { await work(); } catch (error) { say(error.message); }
 };
-$('login').addEventListener('submit', guard(async () => { key = $('key').value; await refresh(); }));
+// Зберігаємо лише ключ, з яким черга вже відкрилася. Знята галочка стирає його одразу.
+function remember() {
+  if (!$('keep').checked) localStorage.removeItem(STORE);
+  else if (!$('tools').hidden) localStorage.setItem(STORE, key);
+}
+$('login').addEventListener('submit', guard(async () => { key = $('key').value; await refresh(); remember(); }));
+$('keep').addEventListener('change', remember);
 $('find').addEventListener('submit', guard(async () => {
   const { posts } = await call('/admin/approved?ref=' + encodeURIComponent($('road').value.trim()));
   say('Схвалених на цій трасі: ' + posts.length);
@@ -306,6 +316,12 @@ $('export').addEventListener('click', guard(async () => {
   link.download = 'trasa247-baza.json';
   link.click();
 }));
+const saved = localStorage.getItem(STORE);
+if (saved) {
+  key = $('key').value = saved;
+  $('keep').checked = true;
+  refresh().catch((error) => say(error.message));
+}
 </script>
 </html>`;
   return new Response(page, {

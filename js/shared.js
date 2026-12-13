@@ -51,19 +51,25 @@ const cell = (value) => (Math.round(value * 10) / 10).toFixed(1);
 export const loadNear = ({ lat, lon }, ref) => load({ lat: cell(lat), lon: cell(lon), ...(ref && { ref }) });
 export const loadKm = (ref, km) => load({ ref, km: String(Math.round(km)) });
 
+// Чому не вдалася остання спроба: щоб на телефоні було видно, а не лише «чекає».
+let failure = '';
+export const sendFailure = () => failure;
+
 // 'sent': прийнято, 'refused': сервер не приймає такі дані, 'later': спробувати іншим разом.
 export async function sendPost({ ref, km, lat, lon }) {
   if (!sharing) return 'later';
   try {
+    // Без власного content-type: так браузер не робить перед надсиланням окремого запиту (preflight).
     const response = await fetch(`${SHARED_API}/posts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ref, km, lat, lon }),
       signal: AbortSignal.timeout(8000),
     });
+    failure = response.ok ? '' : `відповідь сервера ${response.status}`;
     if (response.ok) return 'sent';
     return response.status === 400 ? 'refused' : 'later';
-  } catch {
+  } catch (error) {
+    failure = `немає відповіді, ${error.name}`;
     return 'later';
   }
 }

@@ -1,6 +1,6 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
-import { sharing, loadNear, loadKm, sendPost } from './shared.js';
+import { sharing, loadNear, loadKm, sendPost, sendFailure } from './shared.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
@@ -510,7 +510,7 @@ const sharedState = ({ share, sent }) => {
   if (!sharing || !share) return '';
   if (sent === 'sent') return ' Надіслано в спільну базу.';
   if (sent === 'refused') return ' Спільна база цей стовпчик не прийняла.';
-  return ' Чекає на надсилання.';
+  return sendFailure() ? ` Чекає на надсилання (${sendFailure()}).` : ' Чекає на надсилання.';
 };
 
 function renderSaved() {

@@ -257,6 +257,11 @@ function findKm(ref, km) {
       const point = pointBetween(buildGraph(ways), low, high, km);
       if (point) return done(point, `Приблизно: обчислено між стовпчиками ${low.km} і ${high.km} км.`);
     }
+    // За крайніми відомими стовпчиками: беремо найближчий згенерований.
+    if (config().generated) {
+      const made = (await fillSection(posts, roadGraph(ref))).posts.find((p) => Math.abs(p.km - km) <= 0.5);
+      if (made) return done(made, `Приблизно: згенерований стовпчик ${made.km} км. Перевірте на місці.`);
+    }
     return () => {
       pin(nearest, `Стовпчик ${nearest.km} км`);
       map.setView([nearest.lat, nearest.lon], 12);
@@ -265,11 +270,40 @@ function findKm(ref, km) {
   });
 }
 
+// Синя крапка з колом похибки: де був пристрій під час останнього визначення.
+const me = L.layerGroup().addTo(map);
+function showMe({ latitude, longitude, accuracy }) {
+  me.clearLayers();
+  const at = [latitude, longitude];
+  L.circle(at, { radius: accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(me);
+  L.marker(at, { icon: L.divIcon({ className: 'me-dot', iconSize: [18, 18] }), interactive: false, keyboard: false }).addTo(me);
+}
+
+// Кнопка з прицілом на карті робить те саме, що «Де я зараз?».
+const locateControl = L.control({ position: 'bottomright' });
+locateControl.onAdd = () => {
+  const box = L.DomUtil.create('div', 'leaflet-control');
+  const button = L.DomUtil.create('button', 'map-locate', box);
+  button.type = 'button';
+  button.title = 'Де я зараз?';
+  button.setAttribute('aria-label', 'Визначити моє місце');
+  button.append($('locate').querySelector('svg').cloneNode(true));
+  L.DomEvent.disableClickPropagation(box);
+  L.DomEvent.on(button, 'click', () => $('locate').click());
+  return box;
+};
+locateControl.addTo(map);
+
 $('locate').addEventListener('click', () => {
   if (!navigator.geolocation) return show('Геолокація недоступна', 'Торкніться карти, щоб вказати місце вручну.');
   show('Визначаю ваше місце…');
   navigator.geolocation.getCurrentPosition(
-    ({ coords }) => whereAmI({ lat: coords.latitude, lon: coords.longitude }),
+    ({ coords }) => {
+      showMe(coords);
+      // Крапку видно одразу, доки шукається траса.
+      map.setView([coords.latitude, coords.longitude], 14);
+      whereAmI({ lat: coords.latitude, lon: coords.longitude });
+    },
     () => show('Немає доступу до геолокації', 'Дозвольте її в браузері або торкніться карти.'),
     { enableHighAccuracy: true, timeout: 30000 },
   );
@@ -456,6 +490,12 @@ async function showRibbon(ref, km = null, here = false) {
   if (current?.ref === ref) ribbon.car(here ? km : null);
 }
 
+// Дорога між двома стовпчиками траси та ще around метрів довкола.
+const roadGraph = (ref) => async (low, high, around = 0) => {
+  const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
+  return buildGraph(await roadAround(middle, ref, Math.round(haversine(low, high) / 2 + around + 5000)));
+};
+
 // Малює стовпчики траси й повертає підсумок словами.
 async function showSection(ref, { fit = false } = {}) {
   const id = ++sectionId;
@@ -465,10 +505,7 @@ async function showSection(ref, { fit = false } = {}) {
     return `Позначте ще ${2 - known.length === 2 ? 'два стовпчики' : 'один стовпчик'} на трасі ${ref}, і решта розставиться сама.`;
   }
   // Власник може вимкнути згенеровані стовпчики: тоді лишаються тільки відомі.
-  const { posts, gaps } = !config().generated ? { posts: [], gaps: [] } : await fillSection(known, async (low, high) => {
-    const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
-    return buildGraph(await roadAround(middle, ref, Math.round(haversine(low, high) / 2 + 5000)));
-  });
+  const { posts, gaps } = !config().generated ? { posts: [], gaps: [] } : await fillSection(known, roadGraph(ref));
   if (id !== sectionId) return '';
   current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
   ribbon.render(ref, current.posts);

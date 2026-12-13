@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
@@ -104,7 +104,7 @@ test('порівняння показу з числом на стовпчику'
 
 test('між двома стовпчиками розставляються всі кілометри', async () => {
   const graph = buildGraph(road);
-  const { posts, gaps } = await fillSection([post(1000, 11), post(8000, 18)], () => graph);
+  const { posts, gaps } = await fillSection([post(1000, 11), post(8000, 18)], () => graph, 100, 0);
   assert.deepEqual(posts.map((p) => p.km), [12, 13, 14, 15, 16, 17]);
   near(haversine(posts[3], at(5000)), 0, 60);
   assert.deepEqual(gaps, []);
@@ -112,9 +112,9 @@ test('між двома стовпчиками розставляються вс
 
 test('помилковий стовпчик пропускається, а недосяжна ділянка названа', async () => {
   const graph = buildGraph(road);
-  const wrong = await fillSection([post(1000, 11), post(9000, 12), post(5000, 15)], () => graph);
+  const wrong = await fillSection([post(1000, 11), post(9000, 12), post(5000, 15)], () => graph, 100, 0);
   assert.deepEqual(wrong.posts.map((p) => p.km), [12, 13, 14]);
-  const far = await fillSection([post(1000, 11), post(8000, 90)], () => graph);
+  const far = await fillSection([post(1000, 11), post(8000, 90)], () => graph, 40, 0);
   assert.deepEqual(far, { posts: [], gaps: [[11, 90]] });
 });
 
@@ -145,4 +145,22 @@ test('записаний людиною стовпчик переважає ка
   const shared = await first([at(30.0, 10), at(30.002, 10, { shared: true }), end]);
   const own = await first([at(30.0, 10), at(30.002, 10, { shared: true }), at(30.004, 10, { own: true }), end]);
   assert.ok(shared > map && own > shared);
+});
+
+test('за крайніми стовпчиками решта траси згенерована, а від неперевіреного ні', async () => {
+  // Пряма вздовж паралелі, крок близько 71,5 м.
+  const graph = buildGraph([Array.from({ length: 201 }, (_, i) => ({ lat: 50, lon: 30 + i * 0.001 }))]);
+  const at = (km, extra = 0) => ({ lat: 50, lon: 30.05 + (km - 10) * 0.013986 + extra, km });
+  const { posts } = await fillSection([at(10), at(11)], () => graph);
+  assert.deepEqual(posts.map((p) => p.km), [7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  for (const p of posts) assert.ok(haversine(p, at(p.km)) < 40, `км ${p.km}`);
+  // Стовпчики не сходяться з дорогою: напрямок невідомий, нічого не вигадуємо.
+  assert.deepEqual((await fillSection([at(10), at(40, -0.4)], () => graph)).posts, []);
+});
+
+test('розрив дороги до пів кілометра з\'єднується, довший ні', () => {
+  const part = (from) => [{ lat: 50, lon: from }, { lat: 50, lon: from + 0.01 }];
+  const joined = (gap) => distancesFrom(buildGraph([part(30), part(30.01 + gap)]), [{ a: '50.0000000,30.0000000', b: '50.0000000,30.0100000', t: 0, len: 715 }]).dist.size;
+  assert.equal(joined(0.0049), 4);
+  assert.equal(joined(0.009), 2);
 });

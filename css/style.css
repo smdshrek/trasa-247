@@ -42,6 +42,11 @@ body {
 #map { position: absolute; inset: 0; }
 .leaflet-bottom { bottom: 14px; }
 
+/* Приціл «моє місце» над кнопками масштабу та сама крапка користувача. */
+button.map-locate { display: grid; place-items: center; width: 48px; min-height: 48px; padding: 0; border-radius: 50%; background: #fff; color: #0b5d3b; box-shadow: 0 1px 6px rgba(0, 0, 0, .4); }
+button.map-locate svg { width: 28px; height: 28px; }
+.me-dot { background: #1a73e8; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 6px rgba(0, 0, 0, .5); }
+
 .topbar {
   position: absolute;
   z-index: 1000;

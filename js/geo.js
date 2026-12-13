@@ -74,7 +74,8 @@ const key = (p) => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
 
 // ways: масив ламаних [{lat, lon}, ...]. Кінці ліній, ближчі за stitch метрів, з'єднуються,
 // щоб невеликі розриви (розв'язки, кільця без номера) не рвали дорогу.
-export function buildGraph(ways, stitch = 200) {
+// Довші розриви, до bridge метрів, з'єднуються лише там, де інакше дорога розпадається на частини.
+export function buildGraph(ways, stitch = 200, bridge = 500) {
   const points = new Map();
   const edges = new Map();
   const segments = [];
@@ -100,12 +101,34 @@ export function buildGraph(ways, stitch = 200) {
     }
     if (way.length > 1) ends.push(add(way[0]), add(way[way.length - 1]));
   });
+  const breaks = [];
   for (let i = 0; i < ends.length; i++) {
     for (let j = i + 1; j < ends.length; j++) {
       if (ends[i] === ends[j]) continue;
       const d = haversine(points.get(ends[i]), points.get(ends[j]));
       if (d <= stitch) link(ends[i], ends[j], d);
+      else if (d <= bridge) breaks.push([d, ends[i], ends[j]]);
     }
+  }
+  if (breaks.length) {
+    // Які вузли вже з'єднані між собою (система непересічних множин).
+    const parent = new Map();
+    const root = (k) => {
+      while (parent.has(k)) {
+        const up = parent.get(k);
+        if (parent.has(up)) parent.set(k, parent.get(up));
+        k = up;
+      }
+      return k;
+    };
+    const join = (a, b) => {
+      const x = root(a), y = root(b);
+      if (x === y) return false;
+      parent.set(x, y);
+      return true;
+    };
+    for (const [from, list] of edges) for (const [to] of list) join(from, to);
+    for (const [d, a, b] of breaks.sort((x, y) => x[0] - y[0])) if (join(a, b)) link(a, b, d);
   }
   return { points, edges, segments };
 }
@@ -282,10 +305,28 @@ export function pointBetween(graph, low, high, km) {
   return path && alongPath(path, (km - low.km) / (high.km - low.km));
 }
 
-// Усі цілі кілометри між відомими стовпчиками однієї траси.
-// graphFor(low, high) дає граф дороги між двома стовпчиками.
+// Шлях по дорозі від стовпчика anchor далі, геть від стовпчика other, не довший за limit метрів.
+function pathBeyond(graph, other, anchor, limit) {
+  const anchorSnaps = snap(graph, anchor), otherSnaps = snap(graph, other);
+  if (!anchorSnaps.length || !otherSnaps.length) return null;
+  const from = distancesFrom(graph, anchorSnaps);
+  const back = distancesFrom(graph, otherSnaps);
+  const base = reach(back, anchorSnaps).meters;
+  let far = null, meters = 0;
+  for (const [node, d] of from.dist) {
+    // Вузол лежить «за» anchor, якщо найкоротша дорога до нього від other веде через anchor.
+    if (d > meters && d <= limit && Math.abs(back.dist.get(node) - base - d) < 300) [far, meters] = [node, d];
+  }
+  if (!far) return null;
+  const path = [];
+  for (let n = far; n; n = from.prev.get(n)) path.unshift(graph.points.get(n));
+  return { path: [anchor, ...path], meters };
+}
+
+// Усі цілі кілометри однієї траси: між відомими стовпчиками й далі за крайніми, до limit км.
+// graphFor(low, high, around) дає граф дороги між двома стовпчиками та на around метрів довкола.
 // gaps: ділянки, де порахувати не вдалося.
-export async function fillSection(known, graphFor, maxGap = 40) {
+export async function fillSection(known, graphFor, maxGap = 100, limit = 100) {
   const same = (a, b) => a.km === b.km && haversine(a, b) < 1000;
   // Записане людиною біля стовпчика важливіше за карту: своє, далі схвалене від користувачів.
   const rank = (p) => (p.own ? 2 : p.shared ? 1 : 0);
@@ -294,6 +335,8 @@ export async function fillSection(known, graphFor, maxGap = 40) {
     .filter((p, i, all) => !all.slice(0, i).some((q) => same(p, q)));
 
   const posts = [], gaps = [];
+  // Пари сусідніх стовпчиків, які зійшлися з дорогою: лише вони задають напрямок далі.
+  const proven = [];
   for (let i = 0; i < list.length - 1; ) {
     const low = list[i];
     let next = 0;
@@ -308,10 +351,40 @@ export async function fillSection(known, graphFor, maxGap = 40) {
         const post = { ...alongPath(path, (km - low.km) / (high.km - low.km)), km };
         if (!list.some((q) => same(q, post))) posts.push(post);
       }
+      proven.push([low, high]);
       next = j;
     }
     if (!next && Math.floor(low.km) + 1 < list[i + 1].km) gaps.push([low.km, list[i + 1].km]);
     i = next || i + 1;
   }
-  return { posts, gaps };
+
+  // За крайні стовпчики перевірених ділянок: уперед від останнього й назад від першого.
+  const ends = [];
+  proven.forEach(([low, high], i) => {
+    if (proven[i + 1]?.[0] !== high) ends.push({ other: low, anchor: high, step: 1 });
+    if (proven[i - 1]?.[1] !== low) ends.push({ other: high, anchor: low, step: -1 });
+  });
+  // Той самий кілометр із двох боків: беремо ближчий до свого стовпчика.
+  const further = new Map();
+  for (const { other, anchor, step } of ends) {
+    const found = pathBeyond(await graphFor(anchor, anchor, limit * 1000), other, anchor, limit * 1000);
+    if (!found) continue;
+    for (let km = step > 0 ? Math.floor(anchor.km) + 1 : Math.ceil(anchor.km) - 1; km >= 0; km += step) {
+      const meters = Math.abs(km - anchor.km) * 1000;
+      if (meters > found.meters) break;
+      if (list.some((q) => q.km === km) || posts.some((q) => q.km === km)) continue;
+      if (!further.has(km) || meters < further.get(km).meters) {
+        further.set(km, { meters, post: { ...alongPath(found.path, meters / found.meters), km } });
+      }
+    }
+  }
+  posts.push(...[...further.values()].map((f) => f.post));
+  posts.sort((a, b) => a.km - b.km);
+  // Ділянку, яку вдалося заповнити з боків, уже не називаємо порожньою.
+  const covered = new Set([...posts, ...list].map((p) => p.km));
+  const empty = ([a, b]) => {
+    for (let km = Math.floor(a) + 1; km < b; km++) if (!covered.has(km)) return true;
+    return false;
+  };
+  return { posts, gaps: gaps.filter(empty) };
 }

@@ -3,6 +3,10 @@
 import { SHARED_API } from './config.js';
 
 export const sharing = !!SHARED_API;
+const SESSION = 'trasa247:session';
+const VERIFIER = 'trasa247:verifier';
+const CONFIG = 'trasa247:config';
+const store = () => globalThis.localStorage;
 const found = new Map();
 const asked = new Map();
 const REF = /^([МНР]-\d\d|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
@@ -62,14 +66,89 @@ export async function sendPost({ ref, km, lat, lon }) {
     // Без власного content-type: так браузер не робить перед надсиланням окремого запиту (preflight).
     const response = await fetch(`${SHARED_API}/posts`, {
       method: 'POST',
-      body: JSON.stringify({ ref, km, lat, lon }),
+      body: JSON.stringify({ ref, km, lat, lon, ...(signedIn() && { token: store().getItem(SESSION) }) }),
       signal: AbortSignal.timeout(8000),
     });
     failure = response.ok ? '' : `відповідь сервера ${response.status}`;
+    const data = await response.json().catch(() => ({}));
+    if (data.signedOut) store()?.removeItem(SESSION);
     if (response.ok) return 'sent';
-    return response.status === 400 ? 'refused' : 'later';
+    // 403 без позначки blocked означає помилку в налаштуваннях сервера: стовпчик ще зачекає.
+    return response.status === 400 || data.blocked ? 'refused' : 'later';
   } catch (error) {
     failure = `немає відповіді, ${error.name}`;
     return 'later';
   }
+}
+
+export const signedIn = () => !!store()?.getItem(SESSION);
+
+// Що вмикає власник на сервері. Зберігаємо, щоб без зв'язку поводитися так само.
+export function config() {
+  const usual = { signin: false, generated: true };
+  try {
+    return { ...usual, ...JSON.parse(store()?.getItem(CONFIG) ?? '{}') };
+  } catch {
+    return usual;
+  }
+}
+
+export async function loadConfig() {
+  if (!sharing || navigator.onLine === false) return config();
+  try {
+    const response = await fetch(`${SHARED_API}/config`, { signal: AbortSignal.timeout(5000) });
+    if (response.ok) store()?.setItem(CONFIG, JSON.stringify(await response.json()));
+  } catch {
+    // Без зв'язку лишається те, що відомо з минулого разу.
+  }
+  return config();
+}
+
+// Запити входу теж без власних заголовків, щоб обійтися без preflight.
+async function ask(path, body) {
+  const response = await fetch(`${SHARED_API}${path}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  const data = await response.json();
+  if (data.signedOut) store()?.removeItem(SESSION);
+  if (!response.ok) throw new Error(data.error ?? `відповідь сервера ${response.status}`);
+  return data;
+}
+
+const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export async function signIn() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  store().setItem(VERIFIER, verifier);
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  location.assign(`${SHARED_API}/auth/start?to=app&c=${challenge}`);
+}
+
+const REASONS = { cancelled: 'Вхід скасовано.', google: 'Google не підтвердив вхід, спробуйте ще раз.', busy: 'Забагато нових користувачів, спробуйте завтра.' };
+
+// Повернення зі сторінки Google. null, якщо це звичайне відкриття; інакше порожній рядок або причина невдачі.
+export async function finishSignIn() {
+  const back = new URLSearchParams(location.hash.slice(1));
+  if (!sharing || (!back.has('signin') && !back.has('signin-error'))) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (back.has('signin-error')) return REASONS[back.get('signin-error')] ?? 'Вхід не вдався.';
+  try {
+    const { token } = await ask('/auth/redeem', { grant: back.get('signin'), verifier: store().getItem(VERIFIER) ?? '' });
+    store().setItem(SESSION, token);
+    store().removeItem(VERIFIER);
+    return '';
+  } catch (error) {
+    return error.message;
+  }
+}
+
+export const account = () => ask('/auth/me', { token: store().getItem(SESSION) });
+
+export async function signOut() {
+  const token = store().getItem(SESSION);
+  store().removeItem(SESSION);
+  await ask('/auth/logout', { token }).catch(() => {});
+}
+
+export async function forgetAccount() {
+  await ask('/auth/forget', { token: store().getItem(SESSION) });
+  store().removeItem(SESSION);
 }

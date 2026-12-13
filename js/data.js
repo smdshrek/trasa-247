@@ -82,13 +82,13 @@ function boxed(line) {
 const basePosts = loader('../data/posts.json', (data) => data.posts);
 // Записані в дорозі та спільні стовпчики враховуються нарівні з тими, що з OpenStreetMap.
 async function allPosts() {
-  const known = [
-    ...(await basePosts()),
-    ...readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true })),
-  ];
-  // Спільний стовпчик, який уже є тут (зокрема власний надісланий), удруге не беремо.
-  const extra = sharedPosts().filter((s) => !known.some((p) => p.ref === s.ref && p.km === s.km && haversine(p, s) < 200));
-  return [...known, ...extra];
+  const same = (a, b) => a.ref === b.ref && a.km === b.km && haversine(a, b) < 200;
+  const own = readSaved().map(({ lat, lon, km, ref }) => ({ lat, lon, km, ref, own: true }));
+  // Спільний стовпчик, який уже є серед своїх (зокрема власний надісланий), удруге не беремо,
+  // а той самий з OpenStreetMap поступається записаному людьми на місці.
+  const shared = sharedPosts().filter((s) => !own.some((p) => same(p, s)));
+  const base = (await basePosts()).filter((p) => !shared.some((s) => same(s, p)));
+  return [...base, ...own, ...shared];
 }
 const roadFile = (path) =>
   loader(path, (data) =>

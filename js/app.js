@@ -1,6 +1,6 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
-import { sharing, loadNear, loadKm, sendPost, sendFailure } from './shared.js';
+import { sharing, loadNear, loadKm, sendPost, sendFailure, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
@@ -93,7 +93,10 @@ const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false 
 const drive = initDrive($('drive'));
 $('demo').addEventListener('click', drive.demo);
 
-$('more-open').addEventListener('click', () => $('more').showModal());
+$('more-open').addEventListener('click', () => {
+  renderAccount();
+  $('more').showModal();
+});
 $('more-close').addEventListener('click', () => $('more').close());
 // Дотик поза меню закриває його.
 $('more').addEventListener('click', (event) => event.target === $('more') && $('more').close());
@@ -461,7 +464,8 @@ async function showSection(ref, { fit = false } = {}) {
     if (id === sectionId) hideSection();
     return `Позначте ще ${2 - known.length === 2 ? 'два стовпчики' : 'один стовпчик'} на трасі ${ref}, і решта розставиться сама.`;
   }
-  const { posts, gaps } = await fillSection(known, async (low, high) => {
+  // Власник може вимкнути згенеровані стовпчики: тоді лишаються тільки відомі.
+  const { posts, gaps } = !config().generated ? { posts: [], gaps: [] } : await fillSection(known, async (low, high) => {
     const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
     return buildGraph(await roadAround(middle, ref, Math.round(haversine(low, high) / 2 + 5000)));
   });
@@ -478,7 +482,8 @@ async function showSection(ref, { fit = false } = {}) {
   const missing = gaps.length
     ? ` Без даних між: ${gaps.slice(0, 3).map(([a, b]) => `${a} і ${b}`).join('; ')}${gaps.length > 3 ? ' та інші' : ''} км.`
     : '';
-  return `По всій трасі: розставлено ${posts.length}, відомих ${known.length}.${missing}`;
+  if (!config().generated) return `На трасі відомих стовпчиків: ${known.length}.`;
+  return `По всій трасі: згенеровано ${posts.length}, відомих ${known.length}.${missing}`;
 }
 
 $('fill').addEventListener('click', hideSection);
@@ -693,7 +698,53 @@ showOfflineMap();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
+// Обліковий запис у меню «Ще». Без налаштованого входу на сервері блок сховано.
+const STATUSES = { trusted: 'довірений, стовпчики схвалюються самі', blocked: 'надсилання вимкнене', normal: 'стовпчики перевіряє власник' };
+
+async function renderAccount() {
+  const signed = signedIn();
+  $('account').hidden = !sharing || !(config().signin || signed);
+  $('signin').hidden = signed;
+  $('signout').hidden = !signed;
+  $('forget').hidden = !signed;
+  $('forget').textContent = 'Видалити обліковий запис';
+  $('account-text').textContent = signed ? 'Ви увійшли.' : 'Увійдіть, щоб ваші стовпчики враховувалися за вами.';
+  if (!signed || $('account').hidden) return;
+  try {
+    const me = await account();
+    $('account-text').textContent = `${me.email}: ${STATUSES[me.status]}. Схвалено ${me.approved}, відхилено ${me.rejected}, чекає ${me.pending}.`;
+  } catch {
+    if (!signedIn()) renderAccount();
+  }
+}
+
+$('signin').addEventListener('click', signIn);
+$('signout').addEventListener('click', async () => {
+  await signOut();
+  renderAccount();
+});
+// Перший дотик питає, другий видаляє.
+$('forget').addEventListener('click', async () => {
+  if ($('forget').textContent !== 'Точно видалити?') {
+    $('forget').textContent = 'Точно видалити?';
+    return;
+  }
+  try {
+    await forgetAccount();
+    renderAccount();
+  } catch (error) {
+    $('account-text').textContent = error.message;
+  }
+});
+
 if (sharing) {
+  loadConfig().then(renderAccount);
+  finishSignIn().then((problem) => {
+    if (problem === null) return;
+    show(problem ? 'Вхід не вдався' : 'Ви увійшли', problem);
+    renderAccount();
+    sendWaiting();
+  });
   // Ділитися людина вирішує сама; свій вибір не доводиться повторювати.
   $('mark-share').checked = localStorage.getItem('trasa247:share') === 'yes';
   $('mark-share').addEventListener('change', (event) => localStorage.setItem('trasa247:share', event.target.checked ? 'yes' : 'no'));

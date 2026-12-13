@@ -135,3 +135,14 @@ test('наступний стовпчик залежить від напрямк
   assert.deepEqual(nextPost(127.4, -1), { post: 127, meters: 400 });
   assert.deepEqual(nextPost(127, -1), { post: 126, meters: 1000 });
 });
+
+test('записаний людиною стовпчик переважає карту, а свій переважає спільний', async () => {
+  const graph = buildGraph([Array.from({ length: 101 }, (_, i) => ({ lat: 50, lon: 30 + i * 0.001 }))]);
+  const at = (lon, km, extra) => ({ lat: 50, lon, km, ...extra });
+  const first = async (known) => (await fillSection(known, () => graph)).posts[0].lon;
+  const end = at(30.07, 15);
+  const map = await first([at(30.0, 10), end]);
+  const shared = await first([at(30.0, 10), at(30.002, 10, { shared: true }), end]);
+  const own = await first([at(30.0, 10), at(30.002, 10, { shared: true }), at(30.004, 10, { own: true }), end]);
+  assert.ok(shared > map && own > shared);
+});

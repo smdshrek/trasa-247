@@ -347,3 +347,8 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 #mark .share { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 44px; }
 #mark .share input { width: 22px; min-height: 22px; flex: none; }
 #mark .share[hidden] { display: none; }
+
+.account { display: grid; gap: 8px; justify-items: start; }
+.account p { margin: 0; }
+.account a, .hint a { color: var(--green-ink); }
+.account[hidden], .account [hidden] { display: none; }

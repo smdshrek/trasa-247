@@ -1,4 +1,5 @@
 -- Таблиці спільної бази. Виконати один раз у консолі D1.
+-- Лише для НОВОЇ бази: наявну оновлюють файлами з migrations/.
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ref TEXT NOT NULL,
@@ -6,10 +7,45 @@ CREATE TABLE IF NOT EXISTS posts (
   lat REAL NOT NULL,
   lon REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
-  sender TEXT
+  sender TEXT,
+  user_id INTEGER,
+  auto INTEGER NOT NULL DEFAULT 0,
+  approved_by INTEGER
 );
 CREATE INDEX IF NOT EXISTS posts_place ON posts (status, lat, lon);
 CREATE INDEX IF NOT EXISTS posts_road ON posts (ref, km);
+CREATE INDEX IF NOT EXISTS posts_user ON posts (user_id, status);
+
+-- Хто увійшов через Google: лише ідентифікатор і пошта.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  sub TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'normal' CHECK (status IN ('normal', 'trusted', 'blocked')),
+  created TEXT NOT NULL DEFAULT (date('now'))
+);
+-- Сеанси: зберігається лише відбиток ключа сеансу.
+CREATE TABLE IF NOT EXISTS sessions (
+  hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('app', 'admin')),
+  expires INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+-- Відбитки заблокованих, які видалили обліковий запис: щоб не почати з чистого аркуша.
+CREATE TABLE IF NOT EXISTS banned (hash TEXT PRIMARY KEY) WITHOUT ROWID;
+-- Налаштування власника (зараз: чи показувати згенеровані стовпчики).
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+-- Незавершені входи, живуть кілька хвилин.
+CREATE TABLE IF NOT EXISTS logins (
+  state TEXT PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  grant_hash TEXT UNIQUE,
+  user_id INTEGER
+) WITHOUT ROWID;
 
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;

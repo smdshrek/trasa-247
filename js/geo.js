@@ -287,8 +287,10 @@ export function pointBetween(graph, low, high, km) {
 // gaps: ділянки, де порахувати не вдалося.
 export async function fillSection(known, graphFor, maxGap = 40) {
   const same = (a, b) => a.km === b.km && haversine(a, b) < 1000;
+  // Записане людиною біля стовпчика важливіше за карту: своє, далі схвалене від користувачів.
+  const rank = (p) => (p.own ? 2 : p.shared ? 1 : 0);
   const list = [...known]
-    .sort((a, b) => a.km - b.km || Number(!!b.own) - Number(!!a.own))
+    .sort((a, b) => a.km - b.km || rank(b) - rank(a))
     .filter((p, i, all) => !all.slice(0, i).some((q) => same(p, q)));
 
   const posts = [], gaps = [];

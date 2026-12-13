@@ -24,6 +24,9 @@ export function localDb() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const env = { DB: localDb(), SALT: 'local', ADMIN_KEY: 'local-test-admin-key', ALLOWED_ORIGIN: 'http://localhost:8247,http://127.0.0.1:8247' };
+  // Вхід через Google локально працює, лише якщо задати ці змінні середовища.
+  Object.assign(env, { APP_URL: 'http://localhost:8247/' });
+  for (const name of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ADMIN_EMAIL']) env[name] = process.env[name];
   createServer(async (incoming, outgoing) => {
     const chunks = [];
     for await (const chunk of incoming) chunks.push(chunk);

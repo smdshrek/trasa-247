@@ -1,8 +1,8 @@
 // Застосунок відкривається зі збереженої копії, тому слабкий зв'язок його не затримує.
-// Нова версія завантажується цілком у фоні й вмикається з наступного запуску,
-// тож старі та нові файли не змішуються.
+// Нова версія завантажується цілком у фоні й вмикається з наступного запуску
+// або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-3dbe033978';
+const CACHE = 'trasa247-0fe918a5d2';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/config.js', 'js/shared.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js', 'data/posts.json', 'data/roads.json', 'data/roads-local.json', 'data/catalog.json',
@@ -13,6 +13,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))),
   );
+});
+
+// Кнопка «Оновити» вмикає нову версію, не чекаючи, доки застосунок закриють.
+self.addEventListener('message', (event) => {
+  if (event.data === 'update') self.skipWaiting();
 });
 
 // Прибираємо лише свої старі версії: на тій самій адресі можуть жити інші сайти.

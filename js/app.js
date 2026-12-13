@@ -733,7 +733,30 @@ renderMapButton();
 drawOwnMap();
 showOfflineMap();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Нова версія чекає, доки застосунок закриють повністю, а на телефоні це буває рідко.
+// Тому пропонуємо ввімкнути її кнопкою.
+async function watchUpdates() {
+  const workers = navigator.serviceWorker;
+  const registration = await workers.register('sw.js');
+  // Без controller це перше встановлення, а не оновлення.
+  const offer = () => {
+    $('update').hidden = !(registration.waiting && workers.controller);
+  };
+  const follow = () => registration.installing?.addEventListener('statechange', offer);
+  offer();
+  follow();
+  registration.addEventListener('updatefound', follow);
+  // З фону телефон повертає застосунок без перезавантаження, тому перевіряємо самі.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) registration.update().catch(() => {});
+  });
+  $('update-apply').addEventListener('click', () => {
+    if (!registration.waiting) return location.reload();
+    workers.addEventListener('controllerchange', () => location.reload(), { once: true });
+    registration.waiting.postMessage('update');
+  });
+}
+if ('serviceWorker' in navigator) watchUpdates().catch(() => {});
 
 // Обліковий запис у меню «Ще». Без налаштованого входу на сервері блок сховано.
 const STATUSES = { trusted: 'довірений, стовпчики схвалюються самі', blocked: 'надсилання вимкнене', normal: 'стовпчики перевіряє власник' };

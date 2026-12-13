@@ -61,6 +61,25 @@ button.map-locate svg { width: 28px; height: 28px; }
 .topbar > * { pointer-events: auto; }
 h1 { margin: 0; font-size: 1rem; background: var(--green); color: #fff; border: 2px solid #fff; border-radius: 999px; padding: 6px 8px 6px 14px; }
 h1 span { display: inline-block; background: #fff; color: var(--green); border-radius: 999px; padding: 0 8px; }
+.update {
+  position: absolute;
+  z-index: 1000;
+  top: calc(62px + env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  white-space: nowrap;
+  font-weight: 700;
+  background: var(--green);
+  color: #fff;
+  border: 2px solid #fff;
+  border-radius: 999px;
+}
+.update[hidden] { display: none; }
+.update button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--yellow); color: #17211b; font-weight: 700; }
 .sos {
   background: var(--red);
   color: #fff;

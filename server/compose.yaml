@@ -1,0 +1,40 @@
+# Спільна база: https://api.trasa247.online (TLS і домен у спільного Caddy, як і в сайту).
+# Запуск на сервері: docker compose -f ~/trasa247/site/server/compose.yaml up -d
+# Секрети й база лежать поза репозиторієм (~/trasa247), інакше їх роздавав би сам сайт.
+name: trasa247-api
+services:
+  api:
+    image: node:24-alpine
+    # Після git pull сервер перезапускається сам.
+    command: ["node", "--disable-warning=ExperimentalWarning", "--watch-path=/app", "/app/main.mjs"]
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file: /home/deploy/trasa247/api.env
+    volumes:
+      - .:/app:ro
+      - /home/deploy/trasa247/data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 1m
+      timeout: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          pids: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      caddy:
+        aliases: [trasa247-api]
+networks:
+  caddy:
+    external: true
+    name: caddy_default

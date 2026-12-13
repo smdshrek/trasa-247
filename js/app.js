@@ -456,9 +456,11 @@ let sectionId = 0;
 function drawSection() {
   section.clearLayers();
   // Зовсім здалеку позначки злипаються в пляму.
-  if (!current || map.getZoom() < 9) return;
-  // Здалеку показуємо кожен п’ятий чи десятий, щоб номери не налізали.
-  const step = map.getZoom() >= 12 ? 1 : map.getZoom() >= 10 ? 5 : 10;
+  const zoom = map.getZoom();
+  if (!current || zoom < 7) return;
+  // Здалеку показуємо лише кожен п’ятий, десятий і так далі, щоб номери не налізали.
+  // Телефон показує всю трасу дрібніше, ніж комп'ютер, тому позначки потрібні й там.
+  const step = zoom >= 12 ? 1 : zoom >= 10 ? 5 : zoom >= 9 ? 10 : zoom >= 8 ? 20 : 50;
   for (const post of current.posts) {
     if (!post.own && Math.round(post.km) % step) continue;
     const label = document.createElement('span');
@@ -485,7 +487,11 @@ function hideSection() {
 // Стрічка й позначки траси, якщо на ній відомо досить стовпчиків.
 async function showRibbon(ref, km = null, here = false) {
   if ((await postsOnRoad(ref)).length < 2) return hideSection();
-  await showSection(ref).catch(() => hideSection());
+  await showSection(ref).catch((error) => {
+    hideSection();
+    // Мовчазна порожня карта нічого не пояснює, тому кажемо, що сталося.
+    $('result-details').textContent += ` Стовпчики не намалювалися: ${error.message}`;
+  });
   if (km !== null && current?.ref === ref) ribbon.show(km);
   if (current?.ref === ref) ribbon.car(here ? km : null);
 }

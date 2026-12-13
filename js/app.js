@@ -576,15 +576,19 @@ function restoreView() {
 
 // Надсилає позначки, якими користувач вирішив поділитися. Без зв'язку вони чекають.
 let sendingNow = false;
+// Відгалуження (М-10-01) старий сервер відхиляв: такі пробуємо ще раз, по разу за запуск.
+const resent = new Set();
+const refusedBranch = (p) => p.sent === 'refused' && /^[МНР]-\d\d-\d\d$/.test(p.ref) && !resent.has(p.time);
 async function sendWaiting() {
   if (!sharing || sendingNow) return;
   sendingNow = true;
   const tried = new Set();
   try {
     for (;;) {
-      const entry = readSaved().find((p) => p.share && !p.sent && !tried.has(p.time));
+      const entry = readSaved().find((p) => p.share && (!p.sent || refusedBranch(p)) && !tried.has(p.time));
       if (!entry) break;
       tried.add(entry.time);
+      if (entry.sent) resent.add(entry.time);
       const outcome = await sendPost(entry);
       if (outcome === 'later') break;
       updateSaved(entry.time, { sent: outcome });

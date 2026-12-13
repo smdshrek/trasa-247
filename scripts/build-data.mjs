@@ -1,7 +1,7 @@
 // Завантажує кілометрові стовпчики України з OpenStreetMap у data/posts.json.
 // Запуск: node scripts/build-data.mjs
 import { mkdir, writeFile } from 'node:fs/promises';
-import { distanceToLine } from '../js/geo.js';
+import { distanceToLine, haversine } from '../js/geo.js';
 import { roadRef, toPost } from '../js/data.js';
 import { overpass } from './overpass.mjs';
 
@@ -11,6 +11,14 @@ const QUERY =
   'node(area.ua)["highway"="milestone"]["distance"]->.posts;' +
   '.posts out;' +
   'way(around.posts:60)["highway"]["ref"];out tags geom;';
+
+// Стовпчики, які в OpenStreetMap стоять не на своєму місці (перевірено записами з дороги).
+// Без цього списку вони повернулися б після наступного оновлення даних.
+const WRONG = [
+  { ref: 'М-11', km: 9, lat: 49.820003, lon: 23.909157 }, // на пів кілометра ближче до 10-го
+];
+const isWrong = (post) =>
+  WRONG.some((w) => w.ref === post.ref && w.km === post.km && haversine(w, post) < 100);
 
 const elements = await overpass(QUERY);
 const roads = elements
@@ -35,7 +43,7 @@ for (const element of elements.filter((e) => e.type === 'node')) {
       }
     }
   }
-  posts.push(post);
+  if (!isWrong(post)) posts.push(post);
 }
 
 if (!posts.length) throw new Error('Сервер не повернув жодного стовпчика, файл не змінено.');

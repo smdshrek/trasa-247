@@ -516,6 +516,7 @@ async function showSection(ref, { fit = false } = {}) {
     map.fitBounds(inView.map((p) => [p.lat, p.lon]), { padding: [30, 30], maxZoom: 14 });
   }
   drawSection();
+  rememberView();
   const missing = gaps.length
     ? ` Без даних між: ${gaps.slice(0, 3).map(([a, b]) => `${a} і ${b}`).join('; ')}${gaps.length > 3 ? ' та інші' : ''} км.`
     : '';
@@ -523,7 +524,45 @@ async function showSection(ref, { fit = false } = {}) {
   return `По всій трасі: згенеровано ${posts.length}, відомих ${known.length}.${missing}`;
 }
 
-$('fill').addEventListener('click', hideSection);
+$('fill').addEventListener('click', () => {
+  localStorage.removeItem(VIEW);
+  hideSection();
+});
+
+// Телефон перезапускає застосунок, щойно той побуває у фоні. Тому запам'ятовуємо трасу
+// й місце на карті та повертаємо їх, щоб стовпчики не «зникали».
+const VIEW = 'trasa247:view';
+
+function rememberView() {
+  if (!current) return;
+  const { lat, lng } = map.getCenter();
+  try {
+    localStorage.setItem(VIEW, JSON.stringify({ ref: current.ref, lat, lng, zoom: map.getZoom() }));
+  } catch {
+    // Приватний режим: просто відкриємося з початкової карти.
+  }
+}
+map.on('moveend', rememberView);
+
+function restoreView() {
+  let view = null;
+  try {
+    view = JSON.parse(localStorage.getItem(VIEW));
+  } catch {
+    return;
+  }
+  if (!view?.ref || ![view.lat, view.lng, view.zoom].every(Number.isFinite)) return;
+  map.setView([view.lat, view.lng], view.zoom, { animate: false });
+  showRibbon(view.ref)
+    .then(() => {
+      if (current?.ref !== view.ref) return;
+      // Стрічка стає на стовпчик, найближчий до середини карти, а не на нульовий.
+      const center = { lat: view.lat, lon: view.lng };
+      const nearest = current.posts.reduce((best, p) => (haversine(center, p) < haversine(center, best) ? p : best));
+      ribbon.show(nearest.km);
+    })
+    .catch(() => {});
+}
 
 // Надсилає позначки, якими користувач вирішив поділитися. Без зв'язку вони чекають.
 let sendingNow = false;
@@ -732,6 +771,7 @@ renderSaved();
 renderMapButton();
 drawOwnMap();
 showOfflineMap();
+restoreView();
 
 // Нова версія чекає, доки застосунок закриють повністю, а на телефоні це буває рідко.
 // Тому пропонуємо ввімкнути її кнопкою.

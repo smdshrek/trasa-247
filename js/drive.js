@@ -1,7 +1,7 @@
 // Режим водіння: кілометр великими цифрами, поки телефон їде, і SOS.
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locate, haversine, nextPost } from './geo.js';
-import { roadAt, surroundings } from './data.js';
+import { roadsAt, surroundings } from './data.js';
 import { loadNear, sharedCount } from './shared.js';
 import { roll } from './ui.js';
 
@@ -22,6 +22,9 @@ export function initDrive(button) {
   let shown = null; // кілометр, який зараз на екрані, і коли його отримали
   let demoStart = null;
   let frame = null;
+  let chosen = null; // траса, яку водій сам вибрав серед тих, що тут поруч
+  let listed = ''; // які траси вже є на кнопках
+  let lastCoords = null; // щоб перерахувати одразу після вибору
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Стовпчики через 100 м обабіч дороги.
@@ -94,18 +97,46 @@ export function initDrive(button) {
     $('drive-post').setAttribute('hidden', '');
   }
 
-  async function read({ latitude: lat, longitude: lon, accuracy, speed: reported }) {
+  // Інші траси в цьому місці: дрібніші кнопки, натиск перемикає на вибрану.
+  function showOthers(refs) {
+    // Ті самі кнопки не перемальовуємо, щоб вони не зникали з-під пальця.
+    if (refs.join() === listed) return;
+    listed = refs.join();
+    const label = document.createElement('span');
+    label.textContent = 'Також тут:';
+    const buttons = refs.map((ref) => {
+      const other = document.createElement('button');
+      other.type = 'button';
+      other.textContent = ref;
+      other.addEventListener('click', () => {
+        chosen = ref;
+        latest ??= lastCoords;
+        process();
+      });
+      return other;
+    });
+    $('drive-others').replaceChildren(...(refs.length ? [label, ...buttons] : []));
+  }
+
+  async function read({ latitude: lat, longitude: lon, accuracy, speed: reported, time }) {
     const position = { lat, lon };
     const now = Date.now();
     speed = Number.isFinite(reported) ? reported : fix ? haversine(fix, position) / Math.max(1, (now - fix.time) / 1000) : 0;
     fix = { ...position, time: now };
     $('drive-speed').textContent = accuracy > 100 ? '' : `${Math.round(speed * 3.6)} км/год`;
-    here = { ...position, ref: null, km: null, time: Date.now() };
+    // Перерахунок після вибору траси не робить старе місце свіжим.
+    lastCoords = { latitude: lat, longitude: lon, accuracy, speed, time: time ?? now };
+    here = { ...position, ref: null, km: null, time: lastCoords.time };
     if (accuracy > 100) {
       clear();
+      showOthers([]);
       return status(`Сигнал GPS слабкий: похибка близько ${Math.round(accuracy)} м.`);
     }
-    const ref = await roadAt(position);
+    const refs = await roadsAt(position);
+    // Вибір водія діє, доки ця траса поруч.
+    if (!refs.includes(chosen)) chosen = null;
+    const ref = chosen ?? refs[0];
+    showOthers(refs.filter((other) => other !== ref));
     if (!ref) {
       clear();
       return status('Поруч немає траси з відомим номером.');
@@ -167,8 +198,9 @@ export function initDrive(button) {
   function open() {
     $('drive-view').hidden = false;
     $('sos-card').hidden = true;
-    area = last = here = fix = demoStart = null;
+    area = last = here = fix = demoStart = chosen = lastCoords = null;
     speed = direction = 0;
+    showOthers([]);
     $('drive-speed').textContent = '';
     status('');
     clear();

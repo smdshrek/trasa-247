@@ -333,6 +333,8 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .drive p { margin: 0; }
 .drive-top { display: flex; justify-content: space-between; align-items: center; font-size: 1.4rem; font-weight: 700; }
 .drive-top button { background: #222a34; margin-left: auto; font-size: 1rem; }
+.drive-others { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: #9aa4b2; font-size: .9rem; }
+.drive-others button { min-height: 44px; background: #222a34; font-size: 1rem; }
 .drive-km { display: grid; justify-items: center; }
 .drive-km .odometer { font: 700 min(34vw, 24vh)/1.1 var(--digits); color: var(--yellow); }
 .drive-km .odometer.empty { color: #3a4450; }

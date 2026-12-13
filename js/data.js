@@ -181,18 +181,23 @@ export async function nearestPost(position, radius = 10000) {
   return best;
 }
 
-// Номер траси, що проходить не далі radius метрів від точки (найближча), або null.
-export async function roadAt(position, radius = 150) {
-  let best = null, closest = radius;
+// Траси, що проходять не далі radius метрів від точки. Бувають спільні ділянки й перехрестя,
+// тому беремо всі однаково близькі (різниця до same метрів), вищі за категорією першими.
+export async function roadsAt(position, radius = 150, same = 20) {
+  const found = [];
   for (const [ref, boxes] of await allRoads()) {
     for (const box of boxes) {
       if (!near(box, position, radius)) continue;
       const meters = distanceToLine(position, box.line);
-      if (meters <= closest) [best, closest] = [ref, meters];
+      if (meters <= radius) found.push({ ref, meters });
     }
   }
-  return best;
+  const closest = Math.min(...found.map((road) => road.meters));
+  return [...new Set(found.filter((road) => road.meters <= closest + same).sort(byNumber).map((road) => road.ref))];
 }
+
+// Головна з трас біля точки, або null.
+export const roadAt = async (position) => (await roadsAt(position))[0] ?? null;
 
 // Геометрія траси навколо точки.
 export async function roadAround(position, ref, radius = 30000) {

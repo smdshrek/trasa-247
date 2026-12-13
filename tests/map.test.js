@@ -4,7 +4,19 @@ import { readFileSync } from 'node:fs';
 
 // data.js читає файли через fetch; у тесті віддаємо їх із диска.
 globalThis.fetch = async (url) => new Response(readFileSync(url));
-const { roadsInView } = await import('../js/data.js');
+const { roadsInView, roadAt, roadsAt } = await import('../js/data.js');
+
+test('на спільній ділянці відомі обидві траси, головна перша', async () => {
+  assert.deepEqual(await roadsAt({ lat: 49.911334, lon: 23.394585 }), ['М-10', 'Р-40']);
+  assert.deepEqual(await roadsAt({ lat: 49.0, lon: 22.0 }), []);
+});
+
+test('на спільній ділянці показуємо вищу за категорією трасу', async () => {
+  // Біля Яворова Р-40 кілька кілометрів іде по М-10.
+  assert.equal(await roadAt({ lat: 49.911334, lon: 23.394585 }), 'М-10');
+  // Поза спільною ділянкою Р-40 лишається Р-40.
+  assert.equal(await roadAt({ lat: 49.802177, lon: 23.371886 }), 'Р-40');
+});
 
 const ukraine = { south: 44, west: 22, north: 53, east: 41 };
 const letters = (roads) => [...new Set(roads.map((r) => r.ref[0]))].sort().join('');

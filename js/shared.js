@@ -113,7 +113,6 @@ export async function sendFeedback(text, contact) {
 }
 
 export const signedIn = () => !!store()?.getItem(SESSION);
-export const sessionToken = () => store()?.getItem(SESSION) ?? null;
 
 // Що вмикає власник на сервері. Зберігаємо, щоб без зв'язку поводитися так само.
 export function config() {

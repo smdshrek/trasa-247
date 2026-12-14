@@ -6,10 +6,7 @@
 // Адміни (пошти в ADMIN_EMAIL) входять на /admin з паролем або через Google.
 // Вхід через Google необов'язковий: працює, коли задані GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
 // ADMIN_EMAIL і APP_URL.
-// Статистика відвідувань: visits.js, сторінка власника: admin-page.js.
-
-import { adminPage } from './admin-page.js';
-import { NEW_VISITORS_PER_DAY, forgetDevice, forgetUser, forgetVisitor, listVisitors, record, stats, visitorHistory } from './visits.js';
+// У головному модулі Workers не можна мати інших експортів, крім default.
 
 const NEAR_ROAD = 40000; // м: стовпчики траси біля місця
 const NEAR_ANY = 17000; // м: будь-які поблизу, коли траси поруч немає
@@ -22,7 +19,7 @@ const REPORT_KINDS = ['missing', 'number', 'place'];
 const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100 };
 const PASSWORD_ROUNDS = 600000; // PBKDF2-SHA256; Cloudflare Workers стільки не дають, потрібен власний сервер
 const SESSION_SECONDS = { app: 180 * 86400, admin: 7 * 86400 };
 const LOGIN_SECONDS = 600; // стільки є на сторінку Google
@@ -276,7 +273,6 @@ async function auth(request, url, env) {
     }
     await env.DB.prepare('UPDATE posts SET user_id = NULL WHERE user_id = ?1').bind(user.id).run();
     await env.DB.prepare('UPDATE posts SET approved_by = NULL WHERE approved_by = ?1').bind(user.id).run();
-    await forgetUser(env, user.id);
     for (const table of ['sessions', 'logins']) await env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?1`).bind(user.id).run();
     await env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(user.id).run();
     return json({ ok: true }, 200, cors);
@@ -433,28 +429,6 @@ async function readBody(request) {
   }
 }
 
-// Відвідування та забрана згода. Без власних заголовків, тому без preflight.
-async function visit(request, url, env) {
-  const origin = request.headers.get('origin');
-  if (!origin || !origins(env).includes(origin)) return json({ error: 'Запит не з цього сервісу.' }, 403);
-  const cors = { 'access-control-allow-origin': origin, vary: 'Origin' };
-  if (request.method !== 'POST') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-  if (!(await allow(request, env, 'visit'))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
-  const body = await readBody(request);
-  if (url.pathname === '/visit/forget') await forgetDevice(env, body?.device);
-  else {
-    await record(env, body, {
-      user: body?.token ? await session(body.token, env, 'app') : null,
-      sender: await sender(request, env),
-      agent: request.headers.get('user-agent') ?? '',
-      country: request.headers.get('cf-ipcountry') ?? '',
-      ref: REF,
-      fresh: async () => (await count(env, `${today()}:visitors`)) <= NEW_VISITORS_PER_DAY,
-    });
-  }
-  return json({ ok: true }, 200, cors);
-}
-
 async function isOwner(given, env) {
   if (String(env.ADMIN_KEY ?? '').length < 16) return false;
   const [a, b] = await Promise.all([digest(given), digest(env.ADMIN_KEY)]);
@@ -464,7 +438,7 @@ async function isOwner(given, env) {
 // Скриня власника: переглянути чергу, схвалити, відхилити, забрати копію бази.
 // Відхилене лишається в базі, тому те саме вдруге в чергу не потрапить.
 async function admin(request, url, env) {
-  if (request.method === 'GET' && url.pathname === '/admin') return adminPage({ google: googleReady(env), appUrl: env.APP_URL });
+  if (request.method === 'GET' && url.pathname === '/admin') return adminPage(env);
   const failed = `${today()}:denied:${await sender(request, env)}`;
   const spent = await env.DB.prepare('SELECT n FROM hits WHERE key = ?1').bind(failed).first();
   if (spent?.n >= DAY_LIMITS.denied) return json({ error: 'Забагато спроб, спробуйте завтра.' }, 429);
@@ -485,15 +459,6 @@ async function admin(request, url, env) {
       if (away.length) post.twin = Math.round(Math.min(...away));
     }
     return json({ posts: results });
-  }
-  if (request.method === 'GET' && url.pathname === '/admin/stats') return json(await stats(env));
-  if (request.method === 'GET' && url.pathname === '/admin/visitors') return json({ visitors: await listVisitors(env) });
-  if (request.method === 'GET' && url.pathname === '/admin/visitor') return json(await visitorHistory(env, Number(url.searchParams.get('id')) || 0));
-  if (request.method === 'POST' && url.pathname === '/admin/visitor/delete') {
-    const id = (await readBody(request))?.id;
-    if (!Number.isInteger(id)) return json({ error: 'Нічого не вибрано.' }, 400);
-    await forgetVisitor(env, id);
-    return json({ ok: true });
   }
   if (request.method === 'GET' && url.pathname === '/admin/reports') return json({ reports: await listReports(env) });
   if (request.method === 'POST' && url.pathname === '/admin/report') {
@@ -569,7 +534,6 @@ export default {
       if (!env.SALT) return json({ error: 'Сервер не налаштований: немає SALT.' }, 500);
       if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await admin(request, url, env);
       if (url.pathname.startsWith('/auth/')) return await auth(request, url, env);
-      if (url.pathname === '/visit' || url.pathname === '/visit/forget') return await visit(request, url, env);
       if (url.pathname === '/config') {
         const from = request.headers.get('origin');
         if (!from || !origins(env).includes(from)) return json({ error: 'Запит не з цього сервісу.' }, 403);
@@ -611,3 +575,269 @@ export default {
     }
   },
 };
+
+function adminPage(env) {
+  const google = googleReady(env);
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const page = `<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Траса 247: перевірка стовпчиків</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; }
+input, button { font: inherit; padding: 10px 14px; }
+.message { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #ddd; }
+ul { list-style: none; padding: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.keep { display: flex; gap: 8px; align-items: center; width: 100%; }
+[hidden] { display: none !important; }
+</style>
+<h1>Нові стовпчики</h1>
+<div id="signin">
+<form id="login" class="row"><input id="email" type="email" autocomplete="username" placeholder="Пошта" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Увійти</button></form>
+${google ? '<div class="row"><button id="google" type="button">Увійти через Google</button></div>' : ''}
+</div>
+<p id="status"></p>
+<div id="tools" hidden>
+  <form id="find" class="row"><input id="road" placeholder="Траса, напр. М-06" autocomplete="off"><button>Показати схвалені</button></form>
+  <div class="row"><button id="queue" type="button">Черга</button><button id="auto" type="button">Схвалені самі</button><button id="users" type="button">Користувачі</button><button id="reports" type="button">Скарги</button><button id="messages" type="button">Повідомлення</button></div>
+  <label class="keep"><input id="generated" type="checkbox"> Показувати всім згенеровані стовпчики</label>
+  <div class="row" id="actions"><button id="all" type="button">Вибрати всі</button><button id="approve" type="button">Схвалити вибрані</button><button id="remove" type="button">Відхилити вибрані</button></div>
+  <ul id="list"></ul>
+  <div class="row"><button id="export" type="button">Завантажити копію бази</button><button id="signout" type="button">Вийти</button></div>
+</div>
+<script nonce="${nonce}">
+const $ = (id) => document.getElementById(id);
+const SESSION = 'trasa247:admin-session';
+const VERIFIER = 'trasa247:admin-verifier';
+let key = '';
+async function call(path, body) {
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { authorization: 'Bearer ' + key },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json();
+  // Сеанс уже не діє: прибираємо його й показуємо форму входу.
+  if (response.status === 401) {
+    localStorage.removeItem(SESSION);
+    $('signin').hidden = false;
+    $('tools').hidden = true;
+  }
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+const say = (text) => { $('status').textContent = text; };
+const STATUSES = { normal: 'звичайний', trusted: 'довірений', blocked: 'заблокований' };
+function renderUsers(users) {
+  $('actions').hidden = true;
+  $('list').replaceChildren(...users.map((user) => {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = user.email + ': схвалено ' + user.approved + ', відхилено ' + user.rejected + ', чекає ' + user.pending;
+    const select = document.createElement('select');
+    for (const [value, label] of Object.entries(STATUSES)) select.add(new Option(label, value, false, value === user.status));
+    select.addEventListener('change', guard(async () => {
+      await call('/admin/user', { id: user.id, status: select.value });
+      say(user.email + ': ' + STATUSES[select.value]);
+    }));
+    item.append(text, select);
+    return item;
+  }));
+}
+const KINDS = { missing: 'стовпчика немає', number: 'на стовпчику інше число', place: 'стоїть в іншому місці' };
+const SOURCES = { osm: 'з OpenStreetMap', shared: 'від користувачів', generated: 'згенерований', computed: 'обчислене місце' };
+function mapLink(point) {
+  const map = document.createElement('a');
+  map.href = 'https://www.openstreetmap.org/?mlat=' + point.lat + '&mlon=' + point.lon + '#map=16/' + point.lat + '/' + point.lon;
+  map.target = '_blank';
+  map.rel = 'noreferrer';
+  map.textContent = 'на карті';
+  return map;
+}
+function renderReports(reports) {
+  $('actions').hidden = true;
+  $('list').replaceChildren(...reports.map((report) => {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = report.ref + ', ' + report.km + ' км (' + SOURCES[report.source] + '): ' + KINDS[report.kind] + (report.n > 1 ? ', скарг: ' + report.n : '');
+    item.append(text, mapLink(report));
+    const close = (label, remove) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', guard(async () => {
+        await call('/admin/report', { id: report.id, remove });
+        await showReports();
+      }));
+      item.append(button);
+    };
+    if (report.postId) close('Прибрати стовпчик', true);
+    close('Закрити скаргу', false);
+    return item;
+  }));
+}
+async function showReports() {
+  const { reports } = await call('/admin/reports');
+  say(reports.length ? 'Скарги: ' + reports.length : 'Скарг немає.');
+  renderReports(reports);
+}
+function renderMessages(messages) {
+  $('actions').hidden = true;
+  $('list').replaceChildren(...messages.map((message) => {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.className = 'message';
+    text.textContent = message.created + (message.contact ? ', відповісти: ' + message.contact : '') + '\\n' + message.text;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Видалити';
+    button.addEventListener('click', guard(async () => {
+      if (!confirm('Видалити це повідомлення?')) return;
+      await call('/admin/feedback/delete', { id: message.id });
+      await showMessages();
+    }));
+    item.append(text, button);
+    return item;
+  }));
+}
+async function showMessages() {
+  const { messages } = await call('/admin/feedback');
+  say(messages.length ? 'Повідомлення: ' + messages.length : 'Повідомлень немає.');
+  renderMessages(messages);
+}
+function render(posts) {
+  $('actions').hidden = false;
+  $('list').replaceChildren(...posts.map((post) => {
+    const item = document.createElement('li');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = post.id;
+    box.dataset.sender = post.sender || '';
+    const text = document.createElement('span');
+    text.textContent = post.ref + ', ' + post.km + ' км';
+    if (post.email) text.textContent += ', ' + post.email + (post.rejected ? ' (відхилено раніше: ' + post.rejected + ')' : '');
+    if (post.approver && post.approver !== post.email) text.textContent += ', підтвердив ' + post.approver;
+    if (post.twin !== undefined) text.textContent += ' (увага: такий кілометр уже є за ' + post.twin + ' м)';
+    item.append(box, text, mapLink(post));
+    if (post.sender) {
+      // Позначає все від того самого відправника за той день.
+      const same = document.createElement('button');
+      same.type = 'button';
+      same.textContent = 'від ' + post.sender;
+      same.addEventListener('click', () => {
+        for (const other of $('list').querySelectorAll('input')) if (other.dataset.sender === post.sender) other.checked = true;
+      });
+      item.append(same);
+    }
+    return item;
+  }));
+}
+async function refresh() {
+  const { posts } = await call('/admin/pending');
+  $('tools').hidden = false;
+  $('signin').hidden = true;
+  const { reports } = await call('/admin/reports');
+  const { messages } = await call('/admin/feedback');
+  say((posts.length ? 'Чекають перевірки: ' + posts.length : 'Черга порожня.') + (reports.length ? ' Скарг: ' + reports.length + '.' : '') + (messages.length ? ' Повідомлень: ' + messages.length + '.' : ''));
+  render(posts);
+  $('generated').checked = (await call('/admin/settings')).generated;
+}
+const guard = (work) => async (event) => {
+  event.preventDefault();
+  try { await work(); } catch (error) { say(error.message); }
+};
+$('login').addEventListener('submit', guard(async () => {
+  say('Перевіряємо…');
+  const { token } = await post('/auth/password', { email: $('email').value, password: $('password').value });
+  $('password').value = '';
+  localStorage.setItem(SESSION, token);
+  key = token;
+  await refresh();
+}));
+$('find').addEventListener('submit', guard(async () => {
+  const { posts } = await call('/admin/approved?ref=' + encodeURIComponent($('road').value.trim()));
+  say('Схвалених на цій трасі: ' + posts.length);
+  render(posts);
+}));
+$('all').addEventListener('click', () => { for (const box of $('list').querySelectorAll('input')) box.checked = true; });
+const act = (path) => guard(async () => {
+  const ids = [...$('list').querySelectorAll('input:checked')].map((box) => Number(box.value));
+  await call(path, { ids });
+  await refresh();
+});
+$('queue').addEventListener('click', guard(refresh));
+$('auto').addEventListener('click', guard(async () => {
+  const { posts } = await call('/admin/auto');
+  say('Останні схвалені без вас: ' + posts.length);
+  render(posts);
+}));
+$('reports').addEventListener('click', guard(showReports));
+$('messages').addEventListener('click', guard(showMessages));
+$('users').addEventListener('click', guard(async () => {
+  const { users } = await call('/admin/users');
+  say(users.length ? 'Користувачів: ' + users.length : 'Ще ніхто не входив.');
+  renderUsers(users);
+}));
+$('generated').addEventListener('change', async () => {
+  try {
+    const { generated } = await call('/admin/settings', { generated: $('generated').checked });
+    say(generated ? 'Згенеровані стовпчики показуються.' : 'Згенеровані стовпчики сховані.');
+  } catch (error) { say(error.message); }
+});
+$('approve').addEventListener('click', act('/admin/approve'));
+$('remove').addEventListener('click', act('/admin/delete'));
+$('export').addEventListener('click', guard(async () => {
+  const data = await call('/admin/export');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  link.download = 'trasa247-baza.json';
+  link.click();
+}));
+const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+const post = async (path, body) => {
+  const response = await fetch(path, { method: 'POST', body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+};
+$('google')?.addEventListener('click', guard(async () => {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  localStorage.setItem(VERIFIER, verifier);
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  location.assign('/auth/start?to=admin&c=' + challenge);
+}));
+$('signout').addEventListener('click', guard(async () => {
+  await post('/auth/logout', { token: key });
+  localStorage.removeItem(SESSION);
+  location.reload();
+}));
+const REASONS = { 'not-owner': 'Це не обліковий запис адміна.', cancelled: 'Вхід скасовано.', google: 'Google не підтвердив вхід, спробуйте ще раз.', busy: 'Забагато нових користувачів, спробуйте завтра.' };
+async function start() {
+  const back = new URLSearchParams(location.hash.slice(1));
+  // Одноразовий дозвіл прибираємо з адреси відразу.
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (back.get('signin-error')) say(REASONS[back.get('signin-error')] ?? 'Вхід не вдався.');
+  if (back.get('signin')) {
+    const { token } = await post('/auth/redeem', { grant: back.get('signin'), verifier: localStorage.getItem(VERIFIER) ?? '' });
+    localStorage.removeItem(VERIFIER);
+    localStorage.setItem(SESSION, token);
+  }
+  // Ключ, збережений попередньою сторінкою, більше не потрібен.
+  localStorage.removeItem('trasa247:admin-key');
+  key = localStorage.getItem(SESSION) ?? '';
+  if (key) await refresh();
+}
+start().catch((error) => say(error.message));
+</script>
+</html>`;
+  return new Response(page, {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}

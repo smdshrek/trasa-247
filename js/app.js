@@ -6,7 +6,6 @@ import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, 
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
 import { initDrive } from './drive.js';
-import { visit, track, trackChoice, chooseTracking } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
@@ -259,12 +258,10 @@ async function run(work) {
   }
 }
 
-// gps: є лише коли position це справжнє місце людини, а не дотик по карті.
-function whereAmI(position, gps) {
+function whereAmI(position) {
   show('Шукаю трасу…');
   run(async () => {
     const { ref, found } = await estimate(position);
-    if (gps) track({ ...position, ref, km: found?.km ?? null, accuracy: gps.accuracy, mode: 'locate' });
     if (!ref) {
       await loadNear(position);
       return offRoad(position, await nearestPost(position));
@@ -399,7 +396,7 @@ $('locate').addEventListener('click', () => {
       showMe(coords);
       // Крапку видно одразу, доки шукається траса.
       map.setView([coords.latitude, coords.longitude], 14);
-      whereAmI({ lat: coords.latitude, lon: coords.longitude }, coords);
+      whereAmI({ lat: coords.latitude, lon: coords.longitude });
     },
     () => show('Немає доступу до геолокації', 'Дозвольте її в браузері або торкніться карти.'),
     { enableHighAccuracy: true, timeout: 30000 },
@@ -492,7 +489,6 @@ $('at-post').addEventListener('click', () => {
         return show('Сигнал GPS ще неточний', `Похибка близько ${accuracy} м. Зачекайте й натисніть ще раз.`);
       }
       const position = { lat: coords.latitude, lon: coords.longitude };
-      track({ ...position, accuracy, mode: 'mark' });
       openMark(position, { accuracy, gps: [position.lat, position.lon] }, 'Що написано на стовпчику?', `Місце запам’ятав, точність GPS ±${accuracy} м.`);
     },
     () => show('Немає доступу до геолокації', 'Без неї стовпчик записати не вийде.'),
@@ -1012,7 +1008,6 @@ if (sharing) {
     show(problem ? 'Вхід не вдався' : 'Ви увійшли', problem);
     renderAccount();
     sendWaiting();
-    visit();
   });
   // Ділитися людина вирішує сама; свій вибір не доводиться повторювати.
   $('mark-share').checked = localStorage.getItem('trasa247:share') === 'yes';
@@ -1020,27 +1015,4 @@ if (sharing) {
   $('mark-share-row').hidden = false;
   $('shared-hint').hidden = false;
   sendWaiting();
-  initTracking();
-}
-
-// Згода ділитися місцем із власником: питаємо один раз, змінити можна в меню «Ще».
-function initTracking() {
-  const render = () => {
-    $('consent').hidden = trackChoice() !== null;
-    $('track').checked = trackChoice() === 'yes';
-    $('track-row').hidden = false;
-  };
-  const choose = (yes) => {
-    chooseTracking(yes);
-    render();
-  };
-  $('consent-yes').addEventListener('click', () => choose(true));
-  $('consent-no').addEventListener('click', () => choose(false));
-  $('track').addEventListener('change', (event) => choose(event.target.checked));
-  render();
-  visit();
-  // Повернення із фону через пів години рахується як новий візит.
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) visit();
-  });
 }

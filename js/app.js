@@ -6,6 +6,7 @@ import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, 
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
 import { initDrive } from './drive.js';
+import { initInstall } from './install.js';
 import { visit, track, trackChoice, chooseTracking } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -100,6 +101,7 @@ const drive = initDrive($('drive'), {
   keep: keepPost,
 });
 $('demo').addEventListener('click', drive.demo);
+initInstall($('install'), $('install-steps'), () => readSaved().length > 0);
 
 $('more-open').addEventListener('click', () => {
   renderAccount();

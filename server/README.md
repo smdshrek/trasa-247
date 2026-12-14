@@ -1,6 +1,6 @@
 # Спільна база стовпчиків
 
-Маленький сервер: на власній машині (Node і SQLite) або на Cloudflare (Workers і D1). Логіка одна, у [worker.js](worker.js). База лежить лише на сервері: у репозиторії є тільки код. Зараз працює власний сервер, `https://api.trasa247.online`.
+Маленький сервер на власній машині (Node і SQLite). Логіка у [worker.js](worker.js). База лежить лише на сервері: у репозиторії є тільки код. Адреса: `https://api.trasa247.online`.
 
 ## Як працює
 
@@ -11,7 +11,7 @@
 Межі захисту:
 
 - усе, що користувач бачить, він може переписати. Той, хто напише для цього програму, збере базу частинами за день чи два;
-- безкоштовний тариф має добову межу запитів, і її можна навмисно вичерпати. Тоді до наступного дня не буде спільних стовпчиків, а решта застосунку працюватиме;
+- добову межу нових стовпчиків від усіх разом можна навмисно вичерпати, і тоді до наступного дня нові не прийматимуться;
 - ліміт на адресу спільний для тих, хто виходить в інтернет через одну адресу (так буває в мобільних операторів).
 
 ## Запуск на власному сервері
@@ -56,49 +56,29 @@ ssh -t deploy@сервер 'sh ~/trasa247/site/server/set-password.sh пошта
 
 Під час запуску й кожні 6 годин сервер оновлює копію за поточний день у `~/trasa247/data/backups`, зберігаються останні 14 днів. Вони лежать на тому самому диску, тому час від часу варто забирати копію на свій комп'ютер. Щоб відновити: зупинити сервер, покласти копію замість `data/trasa247.db`, прибрати `trasa247.db-wal` і `trasa247.db-shm`, запустити.
 
-### Переїзд із Cloudflare
+### Перенести записи з копії
 
-1. На старому `/admin` натиснути «Завантажити копію бази».
-2. Перенести в нову базу (повторний запуск нічого не дублює):
-   ```
-   docker compose -f ~/trasa247/site/server/compose.yaml exec -T api node /app/import.mjs - /data/trasa247.db < trasa247-baza.json
-   ```
-3. Змінити адресу в `js/config.js`, виконати `node scripts/stamp-sw.mjs`, оновити `privacy.html` і залити сайт.
-4. Старий Worker кілька днів не вимикати (застосунки зі старою копією ще пишуть туди), потім повторити пункти 1 і 2.
+Кнопка «Завантажити копію бази» на `/admin` віддає JSON. Додати записи з нього в базу (повторний запуск нічого не дублює):
+
+```
+docker compose -f ~/trasa247/site/server/compose.yaml exec -T api node /app/import.mjs - /data/trasa247.db < trasa247-baza.json
+```
 
 Копія містить трасу, кілометр, місце й статус. Користувачі та сеанси входу через Google у неї не входять.
-
-## Запуск на Cloudflare
-
-Усе робиться в браузері, нічого встановлювати не треба. Обліковий запис і ключі створює власник.
-
-1. Зареєструватися на cloudflare.com.
-2. Storage & Databases → D1 → Create database, назва `trasa247`. У вкладці Console виконати вміст [schema.sql](schema.sql).
-3. Workers & Pages → Create → Worker, назва `trasa247`, Deploy. Далі Edit code: замінити все вмістом [worker.js](worker.js) і знову Deploy.
-4. Settings → Bindings → D1 database: назва змінної `DB`, база `trasa247`.
-5. Settings → Variables and Secrets:
-   - `ALLOWED_ORIGIN` = `https://smdshrek.github.io` (саме так: без шляху й без `/` наприкінці);
-   - `ADMIN_KEY` (тип Secret, не Text): випадковий пароль із менеджера паролів, 32 символи;
-   - `SALT` (тип Secret): ще один випадковий рядок.
-6. Settings → Observability: переконатися, що журнали (Logs) вимкнені, щоб Cloudflare не накопичував адреси та місця користувачів.
-7. Записати адресу сервера (`https://trasa247.….workers.dev`) у `js/config.js`, виконати `node scripts/stamp-sw.mjs` і залити сайт.
 
 ## Вхід через Google (необов'язковий)
 
 Поки змінні не задані, вхід вимкнений, а решта працює як раніше.
 
-На власному сервері замість пунктів 1, 3 і 4: задати `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` і `ADMIN_EMAIL` через `set-secret.sh` (таблиці вже є), а в Google вказати redirect URI `https://api.trasa247.online/auth/callback`.
+1. У Google Cloud Console (Google Auth Platform → Clients) створити клієнт типу Web application з Authorized redirect URI `https://api.trasa247.online/auth/callback`. Обліковий запис, з якого створено проєкт, варто взяти той, пошту якого не шкода показати: її видно на сторінці входу.
+2. На сервері задати ключі (значення вводиться приховано), а `ADMIN_EMAIL` і `APP_URL` мають бути в `api.env`:
+   ```
+   sh ~/trasa247/site/server/set-secret.sh GOOGLE_CLIENT_ID
+   sh ~/trasa247/site/server/set-secret.sh GOOGLE_CLIENT_SECRET
+   ```
+3. У Google Auth Platform → Audience натиснути Publish app, інакше увійти зможуть лише тестові користувачі.
 
-1. У консолі D1 виконати [migrations/1-users.sql](migrations/1-users.sql). Це треба зробити **до** оновлення коду: новий код пише в нові колонки. Для нової бази досить `schema.sql`.
-2. У Google Cloud Console (Google Auth Platform → Clients) створити клієнт типу Web application з Authorized redirect URI `адреса-сервера/auth/callback`. Обліковий запис, з якого створено проєкт, варто взяти той, пошту якого не шкода показати: її видно на сторінці входу.
-3. Settings → Variables and Secrets:
-   - `GOOGLE_CLIENT_ID` (Text);
-   - `GOOGLE_CLIENT_SECRET` (Secret);
-   - `ADMIN_EMAIL` (Secret): пошта власника, якою він входить на `/admin`;
-   - `APP_URL` (Text): адреса застосунку з `/` наприкінці.
-4. Оновити код (`worker.js`).
-
-Від людини зберігаються лише ідентифікатор Google і пошта. Ключ власника `ADMIN_KEY` лишається запасним входом.
+Від людини зберігаються лише ідентифікатор Google і пошта.
 
 ## Статуси й згенеровані стовпчики
 

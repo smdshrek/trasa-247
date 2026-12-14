@@ -1,0 +1,28 @@
+# Веб-сервер статичного сайту trasa247.online (контейнер web).
+# Копія ~/trasa247/Caddyfile на сервері: git pull її не застосовує. Після зміни:
+#   cp ~/trasa247/site/server/web.Caddyfile ~/trasa247/Caddyfile && cd ~/trasa247 && docker compose restart web
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	@admin path /admin /admin/
+	redir @admin https://api.trasa247.online/admin
+	root * /srv
+	@hidden path /.git /.git/*
+	respond @hidden 404
+	header {
+		Cache-Control no-cache
+		# Нову зовнішню адресу, до якої звертається застосунок, треба додати сюди.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://api.trasa247.online https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		# Не «no-referrer»: тайли OpenStreetMap вимагають знати, з якого сайту запит.
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		# Пів року лише HTTPS. Без піддоменів і preload, щоб це можна було відкликати.
+		Strict-Transport-Security "max-age=15552000"
+	}
+	file_server
+}

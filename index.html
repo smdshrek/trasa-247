@@ -33,6 +33,11 @@
       <span>Є нова версія</span>
       <button id="update-apply" type="button">Оновити</button>
     </div>
+    <section id="moved" class="moved" aria-label="Сайт переїхав" hidden>
+      <p><strong>Сайт переїхав на trasa247.online.</strong> Ця стара копія не отримує спільні стовпчики.</p>
+      <p id="moved-saved" hidden>Ваші записи лишилися тут. Вивантажте їх: «Ще», «Мої стовпчики», «Вивантажити файлом».</p>
+      <a class="call" href="https://trasa247.online/">Перейти на новий сайт</a>
+    </section>
     <section id="consent" class="consent" aria-label="Згода ділитися місцем" hidden>
       <p><strong>Ділитися місцем із власником сервісу?</strong> Він бачитиме ваші координати, трасу й кілометр за 90 днів. <a href="privacy.html">Докладніше</a></p>
       <button id="consent-yes" type="button" class="outline">Дозволити</button>
@@ -208,5 +213,6 @@
   <script src="vendor/pmtiles.js"></script>
   <script src="vendor/protomaps-leaflet.js"></script>
   <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/moved.js"></script>
 </body>
 </html>

@@ -79,6 +79,13 @@ h1 span { display: inline-block; background: #fff; color: var(--green); border-r
   border-radius: 999px;
 }
 .update[hidden] { display: none; }
+.moved { position: absolute; z-index: 1001; top: calc(62px + env(safe-area-inset-top)); left: 10px; right: 10px; max-width: 440px; margin: 0 auto; display: grid; gap: 8px; padding: 12px 14px; border-radius: 16px; border: 3px solid var(--yellow); background: var(--paper); color: var(--ink); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+.moved[hidden] { display: none; }
+.moved p { margin: 0; font-size: .9rem; }
+.moved .call { display: grid; place-items: center; min-height: 46px; border-radius: 12px; background: var(--green); color: #fff; font-weight: 700; text-decoration: none; }
+/* На старій копії не пропонуємо ні встановити її, ні ділитися місцем: сервер її не приймає. */
+.old-copy #install, .old-copy #consent { display: none !important; }
+.old-copy .update:not([hidden]) ~ .moved { top: calc(116px + env(safe-area-inset-top)); }
 .update button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--yellow); color: #17211b; font-weight: 700; }
 .sos {
   background: var(--red);

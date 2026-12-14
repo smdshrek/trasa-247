@@ -8,4 +8,4 @@ const local = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname)
 export const SHARED_API = local || ADDRESS;
 
 // Нік розробника в Telegram без @. Порожньо: кнопки Telegram немає.
-export const TELEGRAM = '';
+export const TELEGRAM = 'gcs2702';

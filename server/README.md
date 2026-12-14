@@ -67,6 +67,18 @@ docker compose -f ~/trasa247/site/server/compose.yaml exec -T api node /app/impo
 
 Копія містить трасу, кілометр, місце й статус. Користувачі та сеанси входу через Google у неї не входять.
 
+## Веб-сервер сайту
+
+Статичні файли роздає окремий контейнер Caddy. Його налаштування ([web.Caddyfile](web.Caddyfile)) задають захисні заголовки (CSP, заборона вбудовування, лише HTTPS) і переадресацію `/admin`. На сервері лежить копія в `~/trasa247/Caddyfile`, яку `git pull` не чіпає. Після зміни:
+
+```
+cp ~/trasa247/Caddyfile ~/trasa247/Caddyfile.old
+cp ~/trasa247/site/server/web.Caddyfile ~/trasa247/Caddyfile
+cd ~/trasa247 && docker compose restart web
+```
+
+Браузер мовчки блокує все, чого немає в CSP, тому нову зовнішню адресу (карту, інший сервер) треба туди додати. Адреси сервера бази й карти OpenStreetMap перевіряє тест.
+
 ## Вхід через Google (необов'язковий)
 
 Поки змінні не задані, вхід вимкнений, а решта працює як раніше.
@@ -89,7 +101,7 @@ docker compose -f ~/trasa247/site/server/compose.yaml exec -T api node /app/impo
 
 Застосунок — статичні файли з відносними шляхами, їх можна покласти будь-куди (потрібен HTTPS). Міняти треба лише це:
 
-1. `js/config.js`: адреса сервера бази (якщо змінилася), потім `node scripts/stamp-sw.mjs`.
+1. `js/config.js`: адреса сервера бази (якщо змінилася), потім `node scripts/stamp-sw.mjs`. Ту саму адресу вписати в `connect-src` у `web.Caddyfile`.
 2. Змінні сервера: `ALLOWED_ORIGIN` (нова адреса сайту без шляху; можна кілька через кому) і `APP_URL` (повна адреса застосунку з `/` наприкінці).
 3. Google Cloud Console: Authorized redirect URI, якщо змінилася адреса сервера.
 

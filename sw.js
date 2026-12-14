@@ -2,17 +2,36 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-00a58e90e4';
+const CACHE = 'trasa247-84ebee9644';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/config.js', 'js/shared.js', 'js/visit.js',
-  'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js', 'data/posts.json', 'data/roads.json', 'data/roads-local.json', 'data/catalog.json',
+  'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
   'manifest.webmanifest', 'icon.svg',
 ];
+// Дані доріг великі й міняються рідко, тому лежать окремо: нова версія застосунку
+// завантажує лише ті файли, що змінилися. Відбитки вписує stamp-sw.mjs.
+const DATA_CACHE = 'trasa247data';
+const DATA = {
+  'data/posts.json': '5824b08e66',
+  'data/roads.json': '3fd0562fbd',
+  'data/roads-local.json': 'c22e3bfa7f',
+  'data/catalog.json': '973bd96778',
+};
+const dataKey = (path) => new URL(`${path}?v=${DATA[path]}`, self.location).href;
+const fresh = (url) => new Request(new URL(url, self.location), { cache: 'reload' });
+
+async function saveData() {
+  const cache = await caches.open(DATA_CACHE);
+  await Promise.all(Object.keys(DATA).map(async (path) => {
+    if (await cache.match(dataKey(path))) return;
+    const response = await fetch(fresh(path));
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    await cache.put(dataKey(path), response);
+  }));
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))),
-  );
+  event.waitUntil(Promise.all([caches.open(CACHE).then((cache) => cache.addAll(SHELL.map(fresh))), saveData()]));
 });
 
 // Кнопка «Оновити» вмикає нову версію, не чекаючи, доки застосунок закриють.
@@ -21,17 +40,31 @@ self.addEventListener('message', (event) => {
 });
 
 // Прибираємо лише свої старі версії: на тій самій адресі можуть жити інші сайти.
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((names) =>
-      Promise.all(names.filter((n) => n.startsWith('trasa247-') && n !== CACHE).map((n) => caches.delete(n))),
-    ),
-  );
-});
+async function cleanUp() {
+  const names = await caches.keys();
+  await Promise.all(names.filter((n) => n.startsWith('trasa247-') && n !== CACHE).map((n) => caches.delete(n)));
+  const cache = await caches.open(DATA_CACHE);
+  const wanted = new Set(Object.keys(DATA).map(dataKey));
+  await Promise.all((await cache.keys()).filter((request) => !wanted.has(request.url)).map((request) => cache.delete(request)));
+}
+
+self.addEventListener('activate', (event) => event.waitUntil(cleanUp()));
+
+async function dataResponse(path, request) {
+  const cache = await caches.open(DATA_CACHE);
+  const saved = await cache.match(dataKey(path));
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (response.ok) await cache.put(dataKey(path), response.clone());
+  return response;
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const data = Object.keys(DATA).find((path) => new URL(path, self.location).pathname === url.pathname);
+  if (data) return event.respondWith(dataResponse(data, request));
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const saved = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });

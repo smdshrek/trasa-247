@@ -6,22 +6,28 @@ import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 
-export async function cacheName(worker) {
-  const list = worker.match(/const SHELL = \[([\s\S]*?)\];/)[1];
-  const files = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((f) => f !== './').sort();
-  const hash = createHash('sha256');
-  for (const file of files) {
-    // Git у Windows міняє кінці рядків, тому зводимо їх до одного вигляду.
-    const text = await readFile(new URL(file, root), 'utf8');
-    hash.update(file).update(text.replaceAll('\r\n', '\n'));
+// Git у Windows міняє кінці рядків, тому зводимо їх до одного вигляду.
+const content = async (file) => (await readFile(new URL(file, root), 'utf8')).replaceAll('\r\n', '\n');
+const short = (hash) => hash.digest('hex').slice(0, 10);
+
+// Повертає sw.js із відбитками файлів даних і назвою версії, порахованими заново.
+export async function stamp(worker) {
+  let text = worker.replaceAll('\r\n', '\n');
+  for (const [, file] of text.match(/const DATA = \{([\s\S]*?)\};/)[1].matchAll(/'([^']+)':/g)) {
+    const hash = short(createHash('sha256').update(await content(file)));
+    text = text.replace(new RegExp(`'${file}': '[^']*'`), `'${file}': '${hash}'`);
   }
-  return `trasa247-${hash.digest('hex').slice(0, 10)}`;
+  const list = text.match(/const SHELL = \[([\s\S]*?)\];/)[1];
+  const files = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((f) => f !== './').sort();
+  const version = createHash('sha256').update(text.match(/const DATA = \{[\s\S]*?\};/)[0]);
+  for (const file of files) version.update(file).update(await content(file));
+  return text.replace(/const CACHE = '[^']*';/, `const CACHE = 'trasa247-${short(version)}';`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const path = new URL('sw.js', root);
   const worker = await readFile(path, 'utf8');
-  const name = await cacheName(worker);
-  await writeFile(path, worker.replace(/const CACHE = '[^']*';/, `const CACHE = '${name}';`));
-  console.log(name);
+  const next = await stamp(worker);
+  await writeFile(path, worker.includes('\r\n') ? next.replaceAll('\n', '\r\n') : next);
+  console.log(next.match(/const CACHE = '([^']*)';/)[1]);
 }

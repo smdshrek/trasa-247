@@ -4,6 +4,7 @@ import { buildGraph, locate, haversine, nextPost } from './geo.js';
 import { roadsAt, surroundings, mapUrl } from './data.js';
 import { loadNear, sharedCount } from './shared.js';
 import { roll } from './ui.js';
+import { createVoice, spokenRef, passedPost } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +26,8 @@ export function initDrive(button) {
   let chosen = null; // траса, яку водій сам вибрав серед тих, що тут поруч
   let listed = ''; // які траси вже є на кнопках
   let lastCoords = null; // щоб перерахувати одразу після вибору
+  const voice = createVoice();
+  let said = null; // стовпчик, який уже озвучили: GPS може «тремтіти» на межі
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Стовпчики через 100 м обабіч дороги.
@@ -73,7 +76,11 @@ export function initDrive(button) {
     demoStart ??= now;
     const km = 771 + ((now - demoStart) / 1000 * 0.12) % 5;
     const tenths = Math.floor(km * 10) / 10;
-    if (Math.floor(km) !== Math.floor(shown?.km ?? km)) navigator.vibrate?.(80);
+    const post = shown && km > shown.km ? passedPost(shown.km, km) : null;
+    if (post !== null) {
+      navigator.vibrate?.(80);
+      voice.say(`Кілометр ${post}`);
+    }
     shown = { km, time: Date.now() };
     $('drive-km').classList.remove('empty');
     roll($('drive-km'), tenths.toFixed(1).replace('.', ','));
@@ -157,16 +164,24 @@ export function initDrive(button) {
     $('drive-road').textContent = ref;
     km(here.km.toFixed(1).replace('.', ','));
     status(found.sure || found.alternative === null ? '' : `Напрямок відліку невідомий: можливо ${found.alternative.toFixed(1)}.`);
-    showNext(ref, found.km);
+    showNext(ref, found.km, found.sure);
   }
 
-  function showNext(ref, km) {
+  function showNext(ref, km, sure) {
     if (last?.ref !== ref) {
       last = { ref, km };
       direction = 0;
+      said = null;
+      // Непевний кілометр уголос не кажемо: перепитати ні в кого.
+      if (sure) voice.say(`Траса ${spokenRef(ref)}, кілометр ${Math.floor(km)}`);
     } else if (Math.abs(km - last.km) >= 0.03) {
-      // Проїхали стовпчик: коротка вібрація, де телефон це вміє.
-      if (Math.floor(km) !== Math.floor(last.km)) navigator.vibrate?.(80);
+      // Проїхали стовпчик: коротка вібрація, де телефон це вміє, і голос, якщо ввімкнений.
+      const post = passedPost(last.km, km);
+      if (post !== null && post !== said) {
+        navigator.vibrate?.(80);
+        if (sure) voice.say(`Кілометр ${post}`);
+        said = post;
+      }
       direction = Math.sign(km - last.km);
       last = { ref, km };
     }
@@ -206,6 +221,10 @@ export function initDrive(button) {
     clear();
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(animate);
+    said = null;
+    showVoice();
+    // Перша фраза з натиску кнопки: інакше iPhone не дасть говорити пізніше.
+    voice.say('Режим водіння');
     $('drive-exit').focus();
   }
 
@@ -246,6 +265,7 @@ export function initDrive(button) {
     document.removeEventListener('visibilitychange', onVisible);
     lock?.release().catch(() => {});
     watch = lock = latest = null;
+    voice.hush();
     $('drive-view').hidden = true;
   }
 
@@ -256,7 +276,19 @@ export function initDrive(button) {
     return `${road}Координати: ${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}. Карта: ${mapUrl(here)}`;
   }
 
+  function showVoice() {
+    $('drive-voice').hidden = !voice.supported;
+    $('drive-voice').setAttribute('aria-pressed', String(voice.on));
+    $('drive-voice').textContent = voice.on ? 'Голос увімкнено' : 'Голос вимкнено';
+  }
+
   button.addEventListener('click', start);
+  $('drive-voice').addEventListener('click', () => {
+    voice.toggle();
+    showVoice();
+    voice.say('Голосові підказки увімкнено');
+    if (voice.on && voice.missing()) status('На цьому телефоні немає українського голосу.');
+  });
   $('drive-exit').addEventListener('click', stop);
   $('drive-sos').addEventListener('click', () => {
     $('sos-text').textContent = sosText();

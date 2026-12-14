@@ -338,6 +338,8 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .drive p { margin: 0; }
 .drive-top { display: flex; justify-content: space-between; align-items: center; font-size: 1.4rem; font-weight: 700; }
 .drive-top button { background: #222a34; margin-left: auto; font-size: 1rem; }
+.drive-top button + button { margin-left: 8px; }
+.drive-top button[aria-pressed="true"] { background: var(--yellow); color: #17211b; }
 .drive-others { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: #9aa4b2; font-size: .9rem; }
 .drive-others button { min-height: 44px; background: #222a34; font-size: 1rem; }
 .drive-km { display: grid; justify-items: center; }

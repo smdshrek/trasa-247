@@ -24,7 +24,19 @@ export function normalizeRef(input) {
 
 // Посилання на кілометр: …/#M-06/500.3. Номер латиницею, щоб у повідомленні не було %D0%9C.
 const TO_LATIN = Object.fromEntries(Object.entries(LATIN).map(([latin, own]) => [own, latin]));
-export const kmHash = (ref, km) => `#${ref.replace(/[МНРТОС]/g, (c) => TO_LATIN[c])}/${Math.round(km * 10) / 10}`;
+export const roadHash = (ref) => `#${ref.replace(/[МНРТОС]/g, (c) => TO_LATIN[c])}`;
+export const kmHash = (ref, km) => `${roadHash(ref)}/${Math.round(km * 10) / 10}`;
+
+// …/#M-06 без кілометра показує всю трасу (так ведуть сторінки з roads/).
+export function readRoadHash(hash) {
+  let text;
+  try {
+    text = decodeURIComponent(hash);
+  } catch {
+    return null;
+  }
+  return /^#[^/=&]{2,12}$/.test(text) ? normalizeRef(text.slice(1)) : null;
+}
 
 // Траса й кілометр з такого посилання, або null, якщо це щось інше.
 export function readKmHash(hash) {

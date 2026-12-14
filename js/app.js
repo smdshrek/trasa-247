@@ -1,7 +1,7 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
-import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView, kmHash, readKmHash, mapUrl } from './data.js';
+import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView, kmHash, readKmHash, readRoadHash, mapUrl } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
 import { initDrive } from './drive.js';
@@ -850,14 +850,24 @@ renderMapButton();
 drawOwnMap();
 showOfflineMap();
 
-// Прийшли за посиланням на кілометр: показуємо його замість збереженого місця.
+// Прийшли за посиланням на кілометр чи трасу: показуємо їх замість збереженого місця.
 function openLinked() {
   const to = readKmHash(location.hash);
-  if (!to) return false;
+  const ref = to?.ref ?? readRoadHash(location.hash);
+  if (!ref) return false;
   history.replaceState(null, '', location.pathname + location.search);
-  $('road').value = to.ref;
-  $('km').value = String(to.km);
-  findKm(to.ref, to.km);
+  $('road').value = ref;
+  $('km').value = to ? String(to.km) : '';
+  if (to) findKm(ref, to.km);
+  else {
+    roadCatalog()
+      .then((list) => {
+        const road = list.find((r) => r.ref === ref);
+        if (road) return showRoad(road);
+        show(`Траса ${ref}`, 'Такої траси застосунок не знає.');
+      })
+      .catch(() => show(`Траса ${ref}`, 'Не вдалося завантажити список трас.'));
+  }
   return true;
 }
 window.addEventListener('hashchange', openLinked);

@@ -157,6 +157,7 @@ button.link { min-height: 40px; padding: 0 6px; background: none; border: 0; col
 .menu::backdrop { background: rgba(0, 0, 0, .5); }
 .menu-head { display: flex; justify-content: space-between; align-items: center; }
 .menu-head h2 { margin: 0; font-size: 1.2rem; }
+.menu-link { display: flex; align-items: center; min-height: 44px; color: var(--green-ink); font-weight: 600; }
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
 
 form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }

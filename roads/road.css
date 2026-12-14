@@ -1,0 +1,23 @@
+/* Сторінки трас: без скриптів, щоб швидко відкривалися з пошуку. */
+:root { color-scheme: light dark; --green: #0b5d3b; --ink: #17211b; --paper: #fff; --line: #d5dcd6; --muted: #5d6a61; --link: #0b5d3b; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #eef2ef; --paper: #151b18; --line: #36423b; --muted: #9fb0a5; --link: #7fd1a8; }
+}
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: var(--green); }
+header a { color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+header .sos { background: #c62828; border-radius: 999px; padding: 0 18px; }
+main, footer { max-width: 640px; margin: 0 auto; padding: 0 16px; }
+footer { padding: 24px 16px; color: var(--muted); font-size: .85rem; }
+a { color: var(--link); }
+h1 { margin: 16px 0 4px; font-size: 1.8rem; }
+h2 { margin: 28px 0 8px; font-size: 1.15rem; }
+.name { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.crumbs { margin: 12px 0 0; }
+.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 12px; background: #ffcc00; color: #17211b; font-weight: 700; text-decoration: none; }
+ul { list-style: none; margin: 0; padding: 0; }
+.kms { display: flex; flex-wrap: wrap; gap: 8px; }
+.kms a { display: inline-flex; justify-content: center; align-items: center; min-width: 48px; min-height: 44px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
+.roads li { border-bottom: 1px solid var(--line); }
+.roads a { display: block; padding: 10px 0; text-decoration: none; }
+.roads strong { display: inline-block; min-width: 5.5em; }

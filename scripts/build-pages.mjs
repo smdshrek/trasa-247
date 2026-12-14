@@ -1,0 +1,133 @@
+// Будує сторінки трас державного значення в roads/ та sitemap.xml, щоб їх знаходили пошуковики.
+// Беруться лише дані OpenStreetMap із data/: спільна база користувачів сюди не потрапляє.
+// Запуск (після оновлення даних): node scripts/build-pages.mjs
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { kmHash, roadHash } from '../js/data.js';
+
+const root = new URL('../', import.meta.url);
+const SITE = 'https://trasa247.online';
+const CATEGORIES = {
+  М: ['Міжнародні траси (М)', 'Автомобільна дорога міжнародного значення'],
+  Н: ['Національні траси (Н)', 'Автомобільна дорога національного значення'],
+  Р: ['Регіональні траси (Р)', 'Автомобільна дорога регіонального значення'],
+  Т: ['Територіальні траси (Т)', 'Автомобільна дорога територіального значення'],
+};
+
+const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const byRef = (a, b) => a.localeCompare(b, 'uk', { numeric: true });
+export const slug = (ref) => roadHash(ref).slice(1).toLowerCase();
+
+const page = ({ title, description, url, body }) => `<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escape(title)}</title>
+  <meta name="description" content="${escape(description)}">
+  <link rel="canonical" href="${url}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="uk_UA">
+  <meta property="og:url" content="${url}">
+  <meta property="og:title" content="${escape(title)}">
+  <meta property="og:description" content="${escape(description)}">
+  <meta property="og:image" content="${SITE}/og.png">
+  <meta name="theme-color" content="#0b5d3b">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="road.css">
+</head>
+<body>
+  <header><a href="../">Траса 247</a><a href="tel:112" class="sos">112</a></header>
+  <main>
+${body}
+  </main>
+  <footer>Дані: © учасники <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ліцензія ODbL. <a href="../privacy.html">Політика приватності</a></footer>
+</body>
+</html>
+`;
+
+function roadPage({ ref, name, kms }, branches) {
+  const title = `Траса ${ref}${name ? `: ${name}` : ''} | кілометрові стовпчики`;
+  const description = `${CATEGORIES[ref[0]][1]} ${ref}${name ? ` ${name}` : ''}. Дізнайтеся, на якому кілометрі ви зараз, або знайдіть точку за кілометром.`;
+  const link = (km) => `../${kmHash(ref, km)}`;
+  const posts = kms.length
+    ? `    <h2>Відомі стовпчики: ${kms.length}</h2>
+    <p>Торкніться кілометра, щоб побачити це місце на карті.</p>
+    <ul class="kms">
+${kms.map((km) => `      <li><a href="${link(km)}">${String(km).replace('.', ',')}</a></li>`).join('\n')}
+    </ul>`
+    : `    <h2>Відомих стовпчиків ще немає</h2>
+    <p>Якщо ви їдете цією трасою, позначте стовпчик у застосунку: кнопка «Біля стовпчика».</p>`;
+  const related = branches.length
+    ? `
+    <h2>Відгалуження та під’їзди</h2>
+    <ul class="roads">
+${branches.map(item).join('\n')}
+    </ul>`
+    : '';
+  const body = `    <p class="crumbs"><a href="./">Усі траси</a></p>
+    <h1>Траса ${ref}</h1>
+${name ? `    <p class="name">${escape(name)}</p>\n` : ''}    <p>${CATEGORIES[ref[0]][1]}.</p>
+    <p><a class="button" href="../${roadHash(ref)}">Показати трасу на карті</a></p>
+${posts}${related}
+    <h2>Зупинилися на цій трасі?</h2>
+    <p>Відкрийте <a href="../">застосунок</a> й натисніть «Де я зараз?»: він назве кілометр, якщо поруч є відомі стовпчики, і дасть скопіювати координати для рятувальників чи евакуатора.</p>`;
+  return page({ title, description, url: `${SITE}/roads/${slug(ref)}.html`, body });
+}
+
+const item = ({ ref, name }) => `      <li><a href="${slug(ref)}.html"><strong>${ref}</strong>${name ? ` ${escape(name)}` : ''}</a></li>`;
+
+function indexPage(list) {
+  const groups = Object.entries(CATEGORIES)
+    .map(([letter, [heading]]) => `    <h2>${heading}</h2>
+    <ul class="roads">
+${list.filter((road) => road.ref[0] === letter).map(item).join('\n')}
+    </ul>`)
+    .join('\n');
+  return page({
+    title: 'Траси України: кілометрові стовпчики | Траса 247',
+    description: 'Список трас України державного значення (М, Н, Р, Т) з відомими кілометровими стовпчиками.',
+    url: `${SITE}/roads/`,
+    body: `    <h1>Траси України</h1>
+    <p>Дороги державного значення. Місцеві дороги (О, С) шукайте в <a href="../">застосунку</a>.</p>
+${groups}`,
+  });
+}
+
+// Усі сторінки як «шлях → вміст», щоб тест міг звірити їх із файлами на диску.
+export async function buildPages() {
+  const read = async (name) => JSON.parse(await readFile(new URL(`data/${name}`, root), 'utf8'));
+  const [{ roads }, { names }, { posts }] = await Promise.all([read('roads.json'), read('catalog.json'), read('posts.json')]);
+  const list = Object.keys(roads)
+    .filter((ref) => ref[0] in CATEGORIES)
+    .sort(byRef)
+    .map((ref) => ({
+      ref,
+      name: names[ref] ?? '',
+      kms: [...new Set(posts.filter((p) => p.ref === ref).map((p) => Math.round(p.km * 10) / 10))].sort((a, b) => a - b),
+    }));
+  const pages = new Map(list.map((road) => [
+    `roads/${slug(road.ref)}.html`,
+    // У відгалуження номер довший на дві цифри: М-06-01 належить до М-06.
+    roadPage(road, 'МНР'.includes(road.ref[0]) && road.ref.length === 4 ? list.filter((r) => r.ref.startsWith(`${road.ref}-`)) : []),
+  ]));
+  pages.set('roads/index.html', indexPage(list));
+  const urls = [`${SITE}/`, `${SITE}/privacy.html`, `${SITE}/roads/`, ...list.map((r) => `${SITE}/roads/${slug(r.ref)}.html`)];
+  pages.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}
+</urlset>
+`);
+  return pages;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const pages = await buildPages();
+  await mkdir(new URL('roads/', root), { recursive: true });
+  // Прибираємо сторінки трас, яких у даних більше немає.
+  for (const file of await readdir(new URL('roads/', root))) {
+    if (file.endsWith('.html') && !pages.has(`roads/${file}`)) await unlink(new URL(`roads/${file}`, root));
+  }
+  for (const [path, content] of pages) await writeFile(new URL(path, root), content);
+  console.log(`сторінок: ${pages.size - 1}`);
+}

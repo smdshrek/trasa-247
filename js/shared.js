@@ -97,7 +97,23 @@ export async function sendReport({ ref, km, lat, lon, source }, kind) {
   }
 }
 
+// Повідомлення розробнику. Результат як у скарги.
+export async function sendFeedback(text, contact) {
+  if (!sharing) return 'failed';
+  try {
+    const response = await fetch(`${SHARED_API}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify({ text, contact }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok ? 'sent' : response.status === 429 ? 'limit' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 export const signedIn = () => !!store()?.getItem(SESSION);
+export const sessionToken = () => store()?.getItem(SESSION) ?? null;
 
 // Що вмикає власник на сервері. Зберігаємо, щоб без зв'язку поводитися так само.
 export function config() {

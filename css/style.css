@@ -389,3 +389,16 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .account p { margin: 0; }
 .account a, .hint a { color: var(--green-ink); }
 .account[hidden], .account [hidden] { display: none; }
+
+/* Форма «Написати розробнику» в меню «Ще» */
+.contact { grid-template-columns: 1fr; margin-top: 8px; }
+textarea { width: 100%; resize: vertical; font: inherit; font-size: 1rem; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--ink); background: var(--soft); }
+textarea:focus-visible { outline: 3px solid #1565c0; outline-offset: 2px; }
+
+/* Згода ділитися місцем: обидві відповіді однаково помітні. */
+.consent { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; border-radius: 16px; background: var(--soft); }
+.consent p { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
+.consent a { color: var(--green-ink); }
+.track { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 1rem; color: var(--ink); }
+.track input { width: 22px; min-height: 22px; flex: none; }
+.track[hidden] { display: none; }

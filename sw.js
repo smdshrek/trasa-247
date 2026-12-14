@@ -2,9 +2,9 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-879a3ef99e';
+const CACHE = 'trasa247-51add7ef18';
 const SHELL = [
-  './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/config.js', 'js/shared.js',
+  './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/config.js', 'js/shared.js', 'js/visit.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js', 'data/posts.json', 'data/roads.json', 'data/roads-local.json', 'data/catalog.json',
   'manifest.webmanifest', 'icon.svg',
 ];

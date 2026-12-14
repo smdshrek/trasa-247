@@ -1,10 +1,12 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
-import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
+import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, sendFeedback, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
+import { TELEGRAM } from './config.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView, kmHash, readKmHash, readRoadHash, mapUrl } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
 import { initDrive } from './drive.js';
+import { visit, track, trackChoice, chooseTracking } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
@@ -100,6 +102,35 @@ $('more-open').addEventListener('click', () => {
 $('more-close').addEventListener('click', () => $('more').close());
 // Дотик поза меню закриває його.
 $('more').addEventListener('click', (event) => event.target === $('more') && $('more').close());
+
+// Зв'язок із розробником: форма (коли є сервер) і Telegram (коли вказаний нік).
+$('contact').hidden = !sharing;
+$('telegram').hidden = !TELEGRAM;
+if (TELEGRAM) $('telegram').href = `https://t.me/${TELEGRAM}`;
+
+$('contact-form').addEventListener('input', () => {
+  $('contact-status').textContent = '';
+});
+
+$('contact-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = $('contact-text').value.trim();
+  if (!text) {
+    $('contact-status').textContent = 'Напишіть, будь ласка, повідомлення.';
+    return;
+  }
+  $('contact-send').disabled = true;
+  $('contact-status').textContent = 'Надсилаю…';
+  const result = await sendFeedback(text, $('contact-reply').value.trim());
+  $('contact-send').disabled = false;
+  // Невдале повідомлення лишається в полі, щоб не набирати вдруге.
+  if (result === 'sent') $('contact-text').value = '';
+  $('contact-status').textContent = {
+    sent: 'Дякуємо, повідомлення надіслано.',
+    limit: 'На сьогодні повідомлень досить, спробуйте завтра.',
+    failed: 'Не надіслано. Перевірте зв’язок і спробуйте ще раз.',
+  }[result];
+});
 
 // Стрічка траси веде карту за собою.
 const focus = L.layerGroup().addTo(map);
@@ -228,10 +259,12 @@ async function run(work) {
   }
 }
 
-function whereAmI(position) {
+// gps: є лише коли position це справжнє місце людини, а не дотик по карті.
+function whereAmI(position, gps) {
   show('Шукаю трасу…');
   run(async () => {
     const { ref, found } = await estimate(position);
+    if (gps) track({ ...position, ref, km: found?.km ?? null, accuracy: gps.accuracy, mode: 'locate' });
     if (!ref) {
       await loadNear(position);
       return offRoad(position, await nearestPost(position));
@@ -366,7 +399,7 @@ $('locate').addEventListener('click', () => {
       showMe(coords);
       // Крапку видно одразу, доки шукається траса.
       map.setView([coords.latitude, coords.longitude], 14);
-      whereAmI({ lat: coords.latitude, lon: coords.longitude });
+      whereAmI({ lat: coords.latitude, lon: coords.longitude }, coords);
     },
     () => show('Немає доступу до геолокації', 'Дозвольте її в браузері або торкніться карти.'),
     { enableHighAccuracy: true, timeout: 30000 },
@@ -459,6 +492,7 @@ $('at-post').addEventListener('click', () => {
         return show('Сигнал GPS ще неточний', `Похибка близько ${accuracy} м. Зачекайте й натисніть ще раз.`);
       }
       const position = { lat: coords.latitude, lon: coords.longitude };
+      track({ ...position, accuracy, mode: 'mark' });
       openMark(position, { accuracy, gps: [position.lat, position.lon] }, 'Що написано на стовпчику?', `Місце запам’ятав, точність GPS ±${accuracy} м.`);
     },
     () => show('Немає доступу до геолокації', 'Без неї стовпчик записати не вийде.'),
@@ -978,6 +1012,7 @@ if (sharing) {
     show(problem ? 'Вхід не вдався' : 'Ви увійшли', problem);
     renderAccount();
     sendWaiting();
+    visit();
   });
   // Ділитися людина вирішує сама; свій вибір не доводиться повторювати.
   $('mark-share').checked = localStorage.getItem('trasa247:share') === 'yes';
@@ -985,4 +1020,27 @@ if (sharing) {
   $('mark-share-row').hidden = false;
   $('shared-hint').hidden = false;
   sendWaiting();
+  initTracking();
+}
+
+// Згода ділитися місцем із власником: питаємо один раз, змінити можна в меню «Ще».
+function initTracking() {
+  const render = () => {
+    $('consent').hidden = trackChoice() !== null;
+    $('track').checked = trackChoice() === 'yes';
+    $('track-row').hidden = false;
+  };
+  const choose = (yes) => {
+    chooseTracking(yes);
+    render();
+  };
+  $('consent-yes').addEventListener('click', () => choose(true));
+  $('consent-no').addEventListener('click', () => choose(false));
+  $('track').addEventListener('change', (event) => choose(event.target.checked));
+  render();
+  visit();
+  // Повернення із фону через пів години рахується як новий візит.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) visit();
+  });
 }

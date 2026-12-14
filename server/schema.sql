@@ -64,5 +64,46 @@ CREATE TABLE IF NOT EXISTS reports (
   UNIQUE (ref, km, lat, lon, kind, sender)
 );
 
+-- Повідомлення розробнику. sender не дає надіслати те саме двічі за день.
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  contact TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT (date('now')),
+  UNIQUE (text, contact, sender)
+);
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+
+-- Статистика для власника (server/visits.js). Без IP-адрес; місце лише зі згодою людини.
+CREATE TABLE IF NOT EXISTS visitors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,
+  user_id INTEGER,
+  device TEXT NOT NULL,
+  browser TEXT NOT NULL,
+  country TEXT NOT NULL,
+  app INTEGER NOT NULL DEFAULT 0,
+  first INTEGER NOT NULL,
+  last INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS visitors_last ON visitors (last);
+CREATE INDEX IF NOT EXISTS visitors_user ON visitors (user_id);
+CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, visitor_id INTEGER NOT NULL, started INTEGER NOT NULL, seen INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS visits_visitor ON visits (visitor_id, seen);
+CREATE INDEX IF NOT EXISTS visits_seen ON visits (seen);
+CREATE TABLE IF NOT EXISTS points (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  visitor_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  ref TEXT,
+  km REAL,
+  accuracy INTEGER,
+  mode TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS points_visitor ON points (visitor_id, at);
+CREATE INDEX IF NOT EXISTS points_at ON points (at);

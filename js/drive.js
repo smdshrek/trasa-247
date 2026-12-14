@@ -1,7 +1,7 @@
 // Режим водіння: кілометр великими цифрами, поки телефон їде, і SOS.
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locate, haversine, nextPost } from './geo.js';
-import { roadsAt, surroundings } from './data.js';
+import { roadsAt, surroundings, mapUrl } from './data.js';
 import { loadNear, sharedCount } from './shared.js';
 import { roll } from './ui.js';
 
@@ -253,7 +253,7 @@ export function initDrive(button) {
     if (demoStart !== null) return 'Це демонстрація. Тут буде ваша траса, кілометр і координати.';
     if (!here) return 'Місце ще не визначене. Назвіть оператору найближчий населений пункт.';
     const road = here.ref ? `Траса ${here.ref}${here.km === null ? '' : `, ${here.km.toFixed(1)} км`}. ` : '';
-    return `${road}Координати: ${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}`;
+    return `${road}Координати: ${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}. Карта: ${mapUrl(here)}`;
   }
 
   button.addEventListener('click', start);

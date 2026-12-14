@@ -1,7 +1,7 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
-import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
+import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView, kmHash, readKmHash, mapUrl } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
 import { initDrive } from './drive.js';
@@ -124,8 +124,29 @@ function show(title, details = '', point = null) {
   $('copy').hidden = !point;
   $('copy').textContent = 'Скопіювати для рятувальників';
   offerReport();
-  if (point) shareText = `${title}. Координати: ${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
+  offerLink();
+  if (point) shareText = `${title}. Координати: ${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}. Карта: ${mapUrl(point)}`;
 }
+
+// «Поділитися посиланням»: відкриває в застосунку той самий кілометр траси.
+let linked = null;
+
+function offerLink(ref, km) {
+  linked = ref ? { ref, km: Math.round(km * 10) / 10, url: new URL(kmHash(ref, km), location.origin + location.pathname).href } : null;
+  $('share-km').hidden = !linked;
+  $('share-km').textContent = 'Поділитися посиланням';
+}
+
+$('share-km').addEventListener('click', async () => {
+  const { ref, km, url } = linked;
+  if (navigator.share) return void (await navigator.share({ text: `Траса ${ref}, ${km} км`, url }).catch(() => {}));
+  try {
+    await navigator.clipboard.writeText(url);
+    $('share-km').textContent = 'Посилання скопійовано';
+  } catch {
+    $('result-details').textContent = url;
+  }
+});
 
 // «Тут помилка»: про стовпчик, за яким показано відповідь. Свої стовпчики людина править сама.
 let reportable = null;
@@ -234,6 +255,7 @@ function whereAmI(position) {
       const other = !found.sure && found.alternative !== null ? `Або ${found.alternative.toFixed(1)} км: напрямок невідомий` : '';
       showPost(ref, found.km, other);
       offerReport(ref, found.post, sourceOf(found.post));
+      if (found.sure) offerLink(ref, found.km);
       showRibbon(ref, found.km, true);
     };
   });
@@ -283,6 +305,7 @@ function findKm(ref, km) {
       showPost(ref, km);
       showRibbon(ref, km);
       offerReport(ref, about.post, about.source);
+      offerLink(ref, km);
     };
     const source = nearest.own ? ', який ви записали' : nearest.shared ? ', який позначили користувачі' : ' з OpenStreetMap';
     if (Math.abs(nearest.km - km) < 0.05) return done(nearest, `За стовпчиком${source}.`, { post: nearest, source: sourceOf(nearest) });
@@ -826,7 +849,19 @@ renderSaved();
 renderMapButton();
 drawOwnMap();
 showOfflineMap();
-restoreView();
+
+// Прийшли за посиланням на кілометр: показуємо його замість збереженого місця.
+function openLinked() {
+  const to = readKmHash(location.hash);
+  if (!to) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  $('road').value = to.ref;
+  $('km').value = String(to.km);
+  findKm(to.ref, to.km);
+  return true;
+}
+window.addEventListener('hashchange', openLinked);
+if (!openLinked()) restoreView();
 
 // Нова версія чекає, доки застосунок закриють повністю, а на телефоні це буває рідко.
 // Тому пропонуємо ввімкнути її кнопкою.

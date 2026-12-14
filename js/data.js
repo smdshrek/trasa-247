@@ -22,6 +22,28 @@ export function normalizeRef(input) {
   return `${letter}-${digits.padStart(2, '0')}`;
 }
 
+// Посилання на кілометр: …/#M-06/500.3. Номер латиницею, щоб у повідомленні не було %D0%9C.
+const TO_LATIN = Object.fromEntries(Object.entries(LATIN).map(([latin, own]) => [own, latin]));
+export const kmHash = (ref, km) => `#${ref.replace(/[МНРТОС]/g, (c) => TO_LATIN[c])}/${Math.round(km * 10) / 10}`;
+
+// Траса й кілометр з такого посилання, або null, якщо це щось інше.
+export function readKmHash(hash) {
+  let text;
+  try {
+    text = decodeURIComponent(hash);
+  } catch {
+    return null;
+  }
+  const match = /^#([^/=&]{2,12})\/(\d{1,4}(?:[.,]\d+)?)$/.exec(text);
+  if (!match) return null;
+  const ref = normalizeRef(match[1]);
+  const km = parseFloat(match[2].replace(',', '.'));
+  return ref && km <= 2000 ? { ref, km } : null;
+}
+
+// Точка на карті для того, хто отримав повідомлення без застосунку.
+export const mapUrl = ({ lat, lon }) => `https://maps.google.com/?q=${lat.toFixed(5)},${lon.toFixed(5)}`;
+
 // Українські номери з тегу ref на кшталт «E40;М-06».
 export const roadRefs = (tag = '') => tag.split(';').map((part) => normalizeRef(part.trim())).filter(Boolean);
 export const roadRef = (tag) => roadRefs(tag)[0] ?? null;

@@ -364,6 +364,18 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 .sos-card p { font-size: 1.3rem; font-weight: 700; user-select: text; }
 .sos-card .call { display: grid; place-items: center; min-height: 60px; border-radius: 12px; background: var(--red); color: #fff; font-weight: 700; font-size: 1.2rem; text-decoration: none; }
 .sos-card .outline { background: #fff; color: #17211b; border-color: #d5dcd6; }
+#drive-note { min-height: 1.4em; color: var(--yellow); font-weight: 600; }
+#drive-mark { min-height: 60px; font-size: 1.1rem; }
+/* Картка зверху, щоб клавіатура телефона її не закривала. */
+.mark-card { grid-template-columns: minmax(0, 1fr); inset: 0 0 auto 0; max-height: 100%; overflow: auto; padding-top: calc(20px + env(safe-area-inset-top)); border-radius: 0 0 20px 20px; }
+.mark-number { display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; }
+.mark-number button { min-height: 64px; font-size: 1.8rem; }
+.mark-number input { text-align: center; font: 700 2rem var(--digits); background: #f2f4f7; color: #17211b; }
+.mark-card .share { font-size: .9rem; display: flex; align-items: center; gap: 10px; min-height: 44px; text-align: left; }
+.mark-card .share input { width: 22px; min-height: 22px; flex: none; }
+.mark-card .share[hidden] { display: none; }
+.sos-card #drive-mark-doubt, .sos-card .hint { font-size: .95rem; font-weight: 400; }
+.sos-card #drive-mark-doubt:empty { display: none; }
 
 @media (min-width: 800px) {
   body { grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }

@@ -2,14 +2,15 @@
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locate, haversine, nextPost } from './geo.js';
 import { roadsAt, surroundings, mapUrl } from './data.js';
-import { loadNear, sharedCount } from './shared.js';
+import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function initDrive(button) {
+// posts.check перевіряє число за сусідніми стовпчиками, posts.keep зберігає запис.
+export function initDrive(button, posts) {
   let watch = null;
   let lock = null;
   let timer = null;
@@ -29,6 +30,9 @@ export function initDrive(button) {
   let lastCoords = null; // щоб перерахувати одразу після вибору
   const voice = createVoice();
   let said = null; // стовпчик, який уже озвучили: GPS може «тремтіти» на межі
+  let spot = null; // останнє опрацьоване місце: з нього записують стовпчик
+  let marked = null; // де й коли натиснули «Записати стовпчик»
+  let noteTimer = null;
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Стовпчики через 100 м обабіч дороги.
@@ -135,7 +139,9 @@ export function initDrive(button) {
     // Перерахунок після вибору траси не робить старе місце свіжим.
     lastCoords = { latitude: lat, longitude: lon, accuracy, speed, time: time ?? now };
     here = { ...position, ref: null, km: null, time: lastCoords.time };
+    const point = { position, accuracy, time: lastCoords.time };
     if (accuracy > 100) {
+      spot = { ...point, ref: null };
       clear();
       showOthers([]);
       return status(`Сигнал GPS слабкий: похибка близько ${Math.round(accuracy)} м.`);
@@ -146,6 +152,7 @@ export function initDrive(button) {
     const ref = chosen ?? refs[0];
     showOthers(refs.filter((other) => other !== ref));
     if (!ref) {
+      spot = { ...point, ref: null };
       clear();
       track({ ...position, accuracy, mode: 'drive' });
       return status('Поруч немає траси з відомим номером.');
@@ -158,6 +165,7 @@ export function initDrive(button) {
     // Не чекаємо сервер: коли прийдуть нові стовпчики, наступне місце порахуємо вже з ними.
     loadNear(position, ref);
     const found = locate(area.graph, position, area.posts);
+    spot = { ...point, ref, found };
     track({ ...position, ref, km: found?.km ?? null, accuracy, mode: 'drive' });
     if (!found) {
       clear(ref);
@@ -216,7 +224,9 @@ export function initDrive(button) {
   function open() {
     $('drive-view').hidden = false;
     $('sos-card').hidden = true;
-    area = last = here = fix = demoStart = chosen = lastCoords = null;
+    area = last = here = fix = demoStart = chosen = lastCoords = spot = null;
+    closeMark();
+    note('');
     speed = direction = 0;
     showOthers([]);
     $('drive-speed').textContent = '';
@@ -269,7 +279,81 @@ export function initDrive(button) {
     lock?.release().catch(() => {});
     watch = lock = latest = null;
     voice.hush();
+    closeMark();
+    note('');
     $('drive-view').hidden = true;
+  }
+
+  function note(text) {
+    clearTimeout(noteTimer);
+    $('drive-note').textContent = text;
+    if (text) noteTimer = setTimeout(() => ($('drive-note').textContent = ''), 6000);
+  }
+
+  function closeMark() {
+    marked = null;
+    $('drive-mark-card').hidden = true;
+  }
+
+  // Кнопка просто «Зберегти»: попередження про число більше не стосується того, що введено.
+  function resetMark() {
+    if (marked) delete marked.confirmed;
+    $('drive-mark-doubt').textContent = '';
+    $('drive-mark-save').textContent = 'Зберегти';
+  }
+
+  // Місце беремо в мить натискання, а число людина підтверджує вже спокійно.
+  function openMark() {
+    if (demoStart !== null) return note('У демонстрації стовпчики не записуються.');
+    // На місці телефон може рідко оновлювати координати, а під час руху стара точка вже хибна.
+    if (!spot || Date.now() - spot.time > (speed < 1 ? 30000 : 5000)) return note('Немає свіжого місця GPS. Спробуйте ще раз.');
+    if (spot.accuracy > 50) return note(`Сигнал GPS ще неточний: похибка близько ${Math.round(spot.accuracy)} м.`);
+    if (!spot.ref) return note('Тут не видно траси з відомим номером.');
+    note('');
+    marked = { ...spot };
+    const { ref, found } = marked;
+    const guess = found?.sure ? String(Math.round(found.km)) : '';
+    $('drive-mark-title').textContent = `${ref}: яке число на стовпчику?`;
+    $('drive-mark-km').value = guess;
+    $('drive-share-row').hidden = !sharing;
+    $('drive-share').checked = localStorage.getItem('trasa247:share') === 'yes';
+    resetMark();
+    $('sos-card').hidden = true;
+    $('drive-mark-card').hidden = false;
+    // Клавіатуру відкриваємо лише коли числа немає.
+    if (guess) $('drive-mark-save').focus();
+    else $('drive-mark-km').focus();
+  }
+
+  function step(by) {
+    const value = parseFloat($('drive-mark-km').value.replace(',', '.'));
+    if (!Number.isFinite(value)) return $('drive-mark-km').focus();
+    $('drive-mark-km').value = String(Math.max(0, Math.round(value) + by));
+    resetMark();
+  }
+
+  async function saveMark() {
+    const asked = marked;
+    if (!asked) return;
+    const km = parseFloat($('drive-mark-km').value.replace(',', '.'));
+    if (!(km >= 0 && km <= 2000)) return void ($('drive-mark-doubt').textContent = 'Вкажіть кілометр зі стовпчика, наприклад 120.');
+    const { position, accuracy, ref, found } = asked;
+    try {
+      const checked = await posts.check({ position, ref, km }, asked.confirmed === km);
+      if (marked !== asked) return;
+      if (checked.doubt) {
+        asked.confirmed = km;
+        $('drive-mark-save').textContent = 'Все одно зберегти';
+        return void ($('drive-mark-doubt').textContent = checked.doubt);
+      }
+      const shown = found && { ref, km: found.km, sure: found.sure, alternative: found.alternative ?? null };
+      posts.keep({ ref, km, position: checked.spot, share: $('drive-share').checked, extra: { accuracy: Math.round(accuracy), gps: [position.lat, position.lon], shown } });
+      area = null; // новий стовпчик одразу уточнює кілометр
+      closeMark();
+      note(`Збережено: ${ref}, ${km} км`);
+    } catch {
+      $('drive-mark-doubt').textContent = 'Не вдалося зберегти. Перевірте, чи це не приватний режим браузера.';
+    }
   }
 
   function sosText() {
@@ -293,7 +377,21 @@ export function initDrive(button) {
     if (voice.on && voice.missing()) status('На цьому телефоні немає українського голосу.');
   });
   $('drive-exit').addEventListener('click', stop);
+  $('drive-mark').addEventListener('click', openMark);
+  $('drive-mark-less').addEventListener('click', () => step(-1));
+  $('drive-mark-more').addEventListener('click', () => step(1));
+  $('drive-mark-km').addEventListener('input', resetMark);
+  $('drive-mark-cancel').addEventListener('click', closeMark);
+  $('drive-share').addEventListener('change', (event) => {
+    localStorage.setItem('trasa247:share', event.target.checked ? 'yes' : 'no');
+    $('mark-share').checked = event.target.checked;
+  });
+  $('drive-mark-card').addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveMark();
+  });
   $('drive-sos').addEventListener('click', () => {
+    closeMark();
     $('sos-text').textContent = sosText();
     $('sos-share').textContent = navigator.share ? 'Надіслати моє місце' : 'Скопіювати моє місце';
     // У демонстрації нікуди не дзвонимо й нічого не надсилаємо.

@@ -92,7 +92,13 @@ addEventListener('offline', needOwnMap);
 map.on('moveend', drawOwnMap);
 
 const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false }));
-const drive = initDrive($('drive'));
+const drive = initDrive($('drive'), {
+  async check({ position, ref, km }, confirmed) {
+    const { spot, doubt } = await checkPost(position, ref, km, { confirmed });
+    return { spot, doubt: doubt && doubtText(km, doubt) };
+  },
+  keep: keepPost,
+});
 $('demo').addEventListener('click', drive.demo);
 
 $('more-open').addEventListener('click', () => {
@@ -533,6 +539,31 @@ function doubtText(km, { expected, post, meters }) {
   return `${about} Стовпчик ${post.km} км (${source}) стоїть за ${distance} по дорозі.${own} Якщо на стовпчику справді ${km}, натисніть «Все одно зберегти».`;
 }
 
+// Ставить стовпчик на саму дорогу (щоб неточність не заважала обчисленням)
+// і перевіряє число за сусідніми: помилка зсуне всі згенеровані стовпчики.
+async function checkPost(position, ref, km, { via, confirmed } = {}) {
+  const ways = await roadAround(position, ref, 1000);
+  const spot = closestOnRoad(ways, position);
+  if (via === 'map' && ways.length && !spot) return { far: true };
+  let doubt = null;
+  if (ways.length && !confirmed) {
+    await loadNear(position, ref);
+    const around = await surroundings(position, ref);
+    doubt = checkKm(buildGraph(around.ways), spot ?? position, km, around.posts);
+  }
+  return { ways, spot: spot ?? position, doubt };
+}
+
+function keepPost({ ref, km, position, extra, share }) {
+  // Без поля share лишаються позначки, про які ще не питали.
+  const entry = { time: new Date().toISOString(), ref, km, ...position, ...extra, ...(sharing ? { share } : {}) };
+  addSaved(entry);
+  if (entry.share) sendWaiting();
+  navigator.vibrate?.(60);
+  renderSaved();
+  return entry;
+}
+
 $('mark').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!pending) return;
@@ -542,34 +573,19 @@ $('mark').addEventListener('submit', async (event) => {
   if (!ref) return show('Незрозумілий номер траси', 'Приклади: М-06, Н-11, Т-10-12.');
   if (!(km >= 0 && km <= 2000)) return show('Вкажіть кілометр зі стовпчика', 'Наприклад: 120.');
   try {
-    const ways = await roadAround(position, ref, 1000);
-    // Ставимо стовпчик на саму дорогу, щоб неточність не заважала обчисленням.
-    const spot = closestOnRoad(ways, position);
-    if (extra.via === 'map' && ways.length && !spot) {
-      return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
-    }
-    // Число, що не сходиться із сусідніми стовпчиками, перепитуємо: помилка зсуне всі згенеровані.
+    const asked = pending;
     const typed = `${ref} ${km}`;
-    if (ways.length && pending.confirmed !== typed) {
-      const asked = pending;
-      await loadNear(position, ref);
-      const around = await surroundings(position, ref);
-      if (pending !== asked) return;
-      const doubt = checkKm(buildGraph(around.ways), spot ?? position, km, around.posts);
-      if (doubt) {
-        pending.confirmed = typed;
-        $('mark-save').textContent = 'Все одно зберегти';
-        return show('Перевірте число на стовпчику', doubtText(km, doubt));
-      }
+    const checked = await checkPost(position, ref, km, { via: extra.via, confirmed: asked.confirmed === typed });
+    if (pending !== asked) return;
+    if (checked.far) return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
+    if (checked.doubt) {
+      pending.confirmed = typed;
+      $('mark-save').textContent = 'Все одно зберегти';
+      return show('Перевірте число на стовпчику', doubtText(km, checked.doubt));
     }
     closeMark();
-    // Без поля share лишаються позначки, про які ще не питали.
-    const share = sharing ? { share: $('mark-share').checked } : {};
-    const entry = { time: new Date().toISOString(), ref, km, ...(spot ?? position), ...extra, ...share };
-    addSaved(entry);
-    if (entry.share) sendWaiting();
-    navigator.vibrate?.(60);
-    renderSaved();
+    const entry = keepPost({ ref, km, position: checked.spot, extra, share: $('mark-share').checked });
+    const { ways } = checked;
     marks.clearLayers();
     const filled = ways.length
       ? await showSection(ref)

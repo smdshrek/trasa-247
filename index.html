@@ -170,7 +170,22 @@
         <text id="drive-post-km" y="-8"></text>
       </g>
     </svg>
+    <p id="drive-note" aria-live="polite"></p>
+    <button id="drive-mark" type="button">Записати стовпчик</button>
     <button id="drive-sos" type="button" class="drive-sos">SOS: сказати, де я</button>
+    <form id="drive-mark-card" class="sos-card mark-card" novalidate hidden>
+      <p id="drive-mark-title"></p>
+      <div class="mark-number">
+        <button id="drive-mark-less" type="button" class="outline" aria-label="На один менше">−</button>
+        <input id="drive-mark-km" inputmode="decimal" autocomplete="off" aria-label="Число на стовпчику">
+        <button id="drive-mark-more" type="button" class="outline" aria-label="На один більше">+</button>
+      </div>
+      <p id="drive-mark-doubt" aria-live="polite"></p>
+      <label id="drive-share-row" class="share" hidden><input id="drive-share" type="checkbox"> Додати в спільну базу (побачать усі після перевірки)</label>
+      <button id="drive-mark-save" type="submit">Зберегти</button>
+      <button id="drive-mark-cancel" type="button" class="outline">Скасувати</button>
+      <p class="hint">Записує пасажир, не водій.</p>
+    </form>
     <div id="sos-card" class="sos-card" hidden>
       <p id="sos-text"></p>
       <a id="sos-call" href="tel:112" class="call">Подзвонити 112</a>

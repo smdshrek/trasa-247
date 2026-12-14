@@ -5,6 +5,7 @@ import { roadsAt, surroundings, mapUrl } from './data.js';
 import { loadNear, sharedCount } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
+import { track } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,6 +147,7 @@ export function initDrive(button) {
     showOthers(refs.filter((other) => other !== ref));
     if (!ref) {
       clear();
+      track({ ...position, accuracy, mode: 'drive' });
       return status('Поруч немає траси з відомим номером.');
     }
     if (!area || area.ref !== ref || area.shared !== sharedCount() || haversine(area.center, position) > 10000) {
@@ -156,6 +158,7 @@ export function initDrive(button) {
     // Не чекаємо сервер: коли прийдуть нові стовпчики, наступне місце порахуємо вже з ними.
     loadNear(position, ref);
     const found = locate(area.graph, position, area.posts);
+    track({ ...position, ref, km: found?.km ?? null, accuracy, mode: 'drive' });
     if (!found) {
       clear(ref);
       return status('Поблизу немає відомих стовпчиків, тому кілометр невідомий.');

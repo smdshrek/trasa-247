@@ -1,6 +1,6 @@
 // Режим водіння: кілометр великими цифрами, поки телефон їде, і SOS.
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
-import { buildGraph, locate, haversine, nextPost } from './geo.js';
+import { buildGraph, locateWith, haversine, nextPost } from './geo.js';
 import { roadsAt, surroundings, mapUrl } from './data.js';
 import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
@@ -9,7 +9,8 @@ import { track } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 
-// posts.check перевіряє число за сусідніми стовпчиками, posts.keep зберігає запис.
+// posts.check перевіряє число за сусідніми стовпчиками, posts.keep зберігає запис,
+// posts.fill дає згенеровані стовпчики траси.
 export function initDrive(button, posts) {
   let watch = null;
   let lock = null;
@@ -164,7 +165,11 @@ export function initDrive(button, posts) {
     here.ref = ref;
     // Не чекаємо сервер: коли прийдуть нові стовпчики, наступне місце порахуємо вже з ними.
     loadNear(position, ref);
-    const found = locate(area.graph, position, area.posts);
+    let found = locateWith(area.graph, position, area.posts, area.made);
+    if (!found?.sure && !area.made) {
+      area.made = await posts.fill(ref);
+      found = locateWith(area.graph, position, area.posts, area.made);
+    }
     spot = { ...point, ref, found };
     track({ ...position, ref, km: found?.km ?? null, accuracy, mode: 'drive' });
     if (!found) {

@@ -1,4 +1,4 @@
-import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
+import { buildGraph, locateWith, pointBetween, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, sendFeedback, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
 import { TELEGRAM } from './config.js';
@@ -99,6 +99,7 @@ const drive = initDrive($('drive'), {
     return { spot, doubt: doubt && doubtText(km, doubt) };
   },
   keep: keepPost,
+  fill: (ref) => generatedPosts(ref),
 });
 $('demo').addEventListener('click', drive.demo);
 initInstall($('install'), $('install-steps'), () => readSaved().length > 0);
@@ -275,9 +276,19 @@ function whereAmI(position, gps) {
     if (gps) track({ ...position, ref, km: found?.km ?? null, accuracy: gps.accuracy, mode: 'locate' });
     if (!ref) {
       await loadNear(position);
-      return offRoad(position, await nearestPost(position));
+      // Далекий стовпчик іншої дороги лише збиває з пантелику, надто в місті.
+      const apply = offRoad(position, await nearestPost(position, 500));
+      return () => {
+        // Стрічка попередньої траси тут уже не про це місце. Після дотику по карті
+        // позначки лишаємо: людина могла просто не влучити в дорогу.
+        if (gps) hideSection();
+        else ribbon.car(null);
+        apply();
+      };
     }
     return () => {
+      // Стрічка іншої траси не повинна стояти під відповіддю про цю.
+      if (current?.ref !== ref) hideSection();
       setSheet('mid');
       map.setView([position.lat, position.lon], 14);
       pin(position, 'Ви тут', true);
@@ -288,7 +299,8 @@ function whereAmI(position, gps) {
       pin(found.post, `Стовпчик ${found.post.km} км`);
       const distance = (found.meters / 1000).toFixed(1);
       if (found.sure) {
-        show(`Траса ${ref}, приблизно ${found.km.toFixed(1)} км`, `Найближчий відомий стовпчик: ${found.post.km} км, за ${distance} км.`, position);
+        const kind = found.post.calculated ? 'згенерований' : 'відомий';
+        show(`Траса ${ref}, приблизно ${found.km.toFixed(1)} км`, `Найближчий ${kind} стовпчик: ${found.post.km} км, за ${distance} км.`, position);
       } else {
         const or = found.alternative === null ? '' : ` або ${found.alternative.toFixed(1)}`;
         show(`Траса ${ref}, ${found.km.toFixed(1)}${or} км`, `Відомий лише стовпчик ${found.post.km} км (за ${distance} км), тому напрямок відліку невідомий.`, position);
@@ -308,7 +320,18 @@ async function estimate(position) {
   if (!ref) return { ref: null, found: null };
   await loadNear(position, ref);
   const { ways, posts } = await surroundings(position, ref);
-  return { ref, found: locate(buildGraph(ways), position, posts) };
+  const graph = buildGraph(ways);
+  const found = locateWith(graph, position, posts);
+  if (found?.sure) return { ref, found };
+  return { ref, found: locateWith(graph, position, posts, await generatedPosts(ref)) };
+}
+
+// Згенеровані стовпчики всієї траси, якщо власник їх не вимкнув.
+async function generatedPosts(ref) {
+  const known = await postsOnRoad(ref);
+  if (!config().generated || known.length < 2) return [];
+  const { posts } = await fillSection(known, roadGraph(ref));
+  return posts.map((p) => ({ ...p, ref, calculated: true }));
 }
 
 // Поруч немає траси, для якої є дані: називаємо найближчий стовпчик по прямій.
@@ -317,8 +340,8 @@ function offRoad(position, post) {
     setSheet('mid');
     map.setView([position.lat, position.lon], 14);
     pin(position, 'Ви тут', true);
-    const why = 'Поруч (150 м) немає траси з відомим номером.';
-    if (!post) return show('Кілометр невідомий', why, position);
+    const why = 'У радіусі 150 м немає траси з відомим номером.';
+    if (!post) return show('Ви не на трасі', `${why} Кілометра тут немає.`, position);
     pin(post, `${post.ref}, ${post.km} км`);
     show(
       `Поруч стовпчик ${post.ref}, ${post.km} км (${(post.meters / 1000).toFixed(1)} км по прямій)`,

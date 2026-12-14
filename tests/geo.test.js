@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom, checkKm } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom, checkKm, locateWith } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
@@ -192,4 +192,13 @@ test('коли двоє сусідів суперечать, числа не п�
   const doubt = checkKm(buildGraph(road), at(3000), 13, [post(2900, 11), post(1000, 11)]);
   assert.deepEqual(doubt.expected, []);
   assert.equal(doubt.post.km, 11);
+});
+
+test('напрямок відліку беремо зі згенерованих стовпчиків, коли відомих замало', () => {
+  const graph = buildGraph(road);
+  const made = [post(2000, 12), post(3000, 13)];
+  const found = locateWith(graph, at(2500), [post(1000, 11)], made);
+  assert.equal(found.sure, true);
+  near(found.km, 12.5, 0.05);
+  assert.equal(locateWith(graph, at(2500), [post(1000, 11)]).sure, false);
 });

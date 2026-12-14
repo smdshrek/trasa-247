@@ -293,6 +293,15 @@ export function checkKm(graph, position, km, posts, limit = 30000) {
   return { expected: expected.includes(Math.round(km)) ? [] : expected, ...against[0] };
 }
 
+// Спершу лише відомі стовпчики. Коли їх поруч замало, щоб знати напрямок відліку, додаємо
+// згенеровані: ті самі, що на карті, щоб текст і карта не називали різні кілометри.
+export function locateWith(graph, position, known, made = []) {
+  const found = locate(graph, position, known);
+  if (found?.sure || !made.length) return found;
+  const better = locate(graph, position, [...known, ...made]);
+  return better && (better.sure || !found) ? better : found;
+}
+
 // Наступний стовпчик і скільки до нього. direction: 1 — кілометри ростуть, -1 — спадають.
 export function nextPost(km, direction) {
   const post = direction < 0 ? Math.ceil(km) - 1 : Math.floor(km) + 1;

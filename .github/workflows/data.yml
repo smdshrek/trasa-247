@@ -1,0 +1,51 @@
+# Раз на місяць забирає з OpenStreetMap нові стовпчики (і дороги, якщо сервер дасть). Якщо дані змінилися,
+# не поменшали підозріло й тести пройшли, комітить їх у main і запускає викладку.
+# Якщо щось не так, сайт лишається як був, а GitHub надсилає власнику листа.
+name: Оновлення даних
+
+on:
+  schedule:
+    - cron: '17 2 3 * *' # 3 числа щомісяця
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write # щоб запустити deploy.yml: коміт від бота сам його не запускає
+
+concurrency:
+  group: data
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/build-data.mjs
+      # Доріг багато, і публічний сервер OpenStreetMap часто не витримує таких запитів.
+      # Тоді лишаємо попередні дороги, а нові стовпчики все одно публікуємо.
+      - name: Дороги, якщо сервер упорається
+        run: |
+          mkdir -p "$RUNNER_TEMP/osm"
+          if ! timeout 40m sh -c 'node scripts/build-roads.mjs "$RUNNER_TEMP/osm" && node scripts/build-local.mjs "$RUNNER_TEMP/osm"'; then
+            git checkout -- data/roads.json data/roads-local.json data/catalog.json
+            echo '::warning::Дороги не оновлені: сервер OpenStreetMap не відповів'
+          fi
+      - run: node scripts/build-pages.mjs && node scripts/stamp-sw.mjs
+      - run: node scripts/check-data.mjs
+        id: check
+      - run: node --test
+        if: steps.check.outputs.changed == 'true'
+      - if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data roads sitemap.xml sw.js
+          git commit -m 'Оновити дані з OpenStreetMap'
+          git push origin HEAD:main
+          gh workflow run deploy.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

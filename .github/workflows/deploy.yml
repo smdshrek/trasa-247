@@ -5,6 +5,7 @@ name: Тести й викладка
 on:
   push:
     branches: [main]
+  workflow_dispatch: # викликає data.yml після оновлення даних
 
 permissions:
   contents: read

@@ -105,6 +105,9 @@ h1 span { display: inline-block; background: #fff; color: var(--green); border-r
 .grip { flex: none; min-height: 28px; background: none; border: 0; padding: 0; touch-action: none; cursor: grab; }
 .grip::before { content: ""; display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--line); }
 .sheet-body {
+  /* Приховані підписи (.sr-only) мають лишатися в межах прокрутки панелі, інакше
+     вони розтягують сторінку і вона з'їжджає вгору, коли поле отримує фокус. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;

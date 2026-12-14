@@ -3,6 +3,7 @@
 //
 // Жоден відкритий запит не віддає всю базу: лише стовпчики поблизу місця або кілометра,
 // а кількість запитів з однієї адреси за добу обмежена. Нове бачать усі лише після схвалення.
+// Адміни (пошти в ADMIN_EMAIL) входять на /admin з паролем або через Google.
 // Вхід через Google необов'язковий: працює, коли задані GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
 // ADMIN_EMAIL і APP_URL.
 // У головному модулі Workers не можна мати інших експортів, крім default.
@@ -14,7 +15,8 @@ const LIMIT = 90;
 const LIMIT_KM = 20;
 const PENDING_LIMIT = 1000;
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50 };
+const PASSWORD_ROUNDS = 600000; // PBKDF2-SHA256; Cloudflare Workers стільки не дають, потрібен власний сервер
 const SESSION_SECONDS = { app: 180 * 86400, admin: 7 * 86400 };
 const LOGIN_SECONDS = 600; // стільки є на сторінку Google
 const GRANT_SECONDS = 120; // стільки живе одноразовий код після повернення
@@ -78,8 +80,17 @@ const unbase64url = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').repla
 const secret = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 const fingerprint = async (text) => hex(await digest(text));
 
-const ownerEmail = (env) => String(env.ADMIN_EMAIL ?? '').trim().toLowerCase();
-const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL && ownerEmail(env));
+// Адміни: пошти зі змінної ADMIN_EMAIL, кілька через кому.
+const admins = (env) => String(env.ADMIN_EMAIL ?? '').toLowerCase().split(/[,\s]+/).filter(Boolean);
+const isAdmin = (env, email) => admins(env).includes(email);
+const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL && admins(env).length);
+
+// У базі лежать лише сіль і відбиток пароля.
+async function hashPassword(password, salt = secret(), iterations = PASSWORD_ROUNDS) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unbase64url(salt), iterations }, key, 256);
+  return { salt, hash: base64url(new Uint8Array(bits)), iterations };
+}
 
 // Відкриті ключі Google, якими підписано відповідь про користувача.
 let keys = { list: [], until: 0 };
@@ -108,12 +119,12 @@ async function verifyIdToken(token, env, nonce) {
   return good ? { sub: String(claims.sub), email: String(claims.email).toLowerCase() } : null;
 }
 
-// Хто за ключем сеансу. Права власника перевіряються за поштою щоразу, а не лише під час входу.
+// Хто за ключем сеансу. Права адміна перевіряються за поштою щоразу, а не лише під час входу.
 async function session(token, env, scope) {
   if (typeof token !== 'string' || token.length < 40 || token.length > 100) return null;
   const user = await env.DB.prepare('SELECT u.id, u.email, u.status FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.hash = ?1 AND s.scope = ?2 AND s.expires > ?3')
     .bind(await fingerprint(token), scope, now()).first();
-  if (!user || (scope === 'admin' && user.email !== ownerEmail(env))) return null;
+  if (!user || (scope === 'admin' && !isAdmin(env, user.email))) return null;
   return user;
 }
 
@@ -157,9 +168,11 @@ async function finishLogin(url, env) {
   });
   const who = response.ok ? await verifyIdToken((await response.json()).id_token, env, login.nonce) : null;
   if (!who) return fail('google');
-  if (login.scope === 'admin' && who.email !== ownerEmail(env)) return fail('not-owner');
+  if (login.scope === 'admin' && !isAdmin(env, who.email)) return fail('not-owner');
+  // Адмін, який досі входив лише з паролем, лишається тим самим користувачем.
+  if (isAdmin(env, who.email)) await env.DB.prepare('UPDATE OR IGNORE users SET sub = ?1 WHERE sub = ?2').bind(who.sub, `password:${who.email}`).run();
   const known = await env.DB.prepare('SELECT id FROM users WHERE sub = ?1').bind(who.sub).first();
-  if (!known && who.email !== ownerEmail(env) && (await count(env, `${today()}:users`)) > DAY_LIMITS.users) return fail('busy');
+  if (!known && !isAdmin(env, who.email) && (await count(env, `${today()}:users`)) > DAY_LIMITS.users) return fail('busy');
   const banned = !known && (await env.DB.prepare('SELECT hash FROM banned WHERE hash = ?1').bind(await fingerprint(`${env.SALT}:${who.sub}`)).first());
   const user = await env.DB.prepare('INSERT INTO users (sub, email, status) VALUES (?1, ?2, ?3) ON CONFLICT(sub) DO UPDATE SET email = ?2 RETURNING id')
     .bind(who.sub, who.email, banned ? 'blocked' : 'normal').first();
@@ -178,11 +191,47 @@ async function redeem(body, url, origin, env) {
   if (login.scope === 'admin' ? origin !== url.origin : !origins(env).includes(origin)) return null;
   const user = await env.DB.prepare('SELECT email, status FROM users WHERE id = ?1').bind(login.user_id).first();
   if (!user) return null;
+  const token = await newSession(env, login.user_id, login.scope);
+  return { token, email: user.email, status: user.status };
+}
+
+async function newSession(env, userId, scope) {
   const token = secret();
   await env.DB.prepare('DELETE FROM sessions WHERE expires < ?1').bind(now()).run();
   await env.DB.prepare('INSERT INTO sessions (hash, user_id, scope, expires) VALUES (?1, ?2, ?3, ?4)')
-    .bind(await fingerprint(token), login.user_id, login.scope, now() + SESSION_SECONDS[login.scope]).run();
-  return { token, email: user.email, status: user.status };
+    .bind(await fingerprint(token), userId, scope, now() + SESSION_SECONDS[scope]).run();
+  return token;
+}
+
+// Перевірка пароля навмисно важка й займає спільні потоки, тому більше двох разом не беремо:
+// хвиля спроб не зупинить решту сервера.
+let checking = 0;
+async function passwordLogin(request, body, env) {
+  if (checking >= 2) return { error: 'Зараз забагато спроб входу, спробуйте за хвилину.', status: 429 };
+  checking += 1;
+  try {
+    return await checkPassword(request, body, env);
+  } finally {
+    checking -= 1;
+  }
+}
+
+// Вхід адміна з поштою й паролем. Спроби рахуються до перевірки,
+// щоб одночасні запити не обійшли межу.
+async function checkPassword(request, body, env) {
+  const many = { error: 'Забагато спроб, спробуйте завтра.', status: 429 };
+  const email = String(body?.email ?? '').trim().toLowerCase();
+  const password = typeof body?.password === 'string' && body.password.length <= 200 ? body.password : '';
+  if ((await count(env, `${today()}:password:${await sender(request, env)}`)) > DAY_LIMITS.password) return many;
+  // Рахуємо будь-яку пошту: інакше межа сама підказала б, котра з них адмінська.
+  if ((await count(env, `${today()}:account:${await fingerprint(email)}`)) > DAY_LIMITS.account) return many;
+  const saved = isAdmin(env, email) ? await env.DB.prepare('SELECT salt, hash, iterations FROM passwords WHERE email = ?1').bind(email).first() : null;
+  // Чужу пошту перевіряємо так само довго, щоб за часом відповіді не вгадати адміна.
+  const given = await hashPassword(password, saved?.salt ?? 'AAAAAAAAAAAAAAAAAAAAAA', saved?.iterations ?? PASSWORD_ROUNDS);
+  if (!saved || !password || given.hash !== saved.hash) return { error: 'Невірна пошта або пароль.', status: 401 };
+  const user = (await env.DB.prepare('SELECT id FROM users WHERE email = ?1 ORDER BY id LIMIT 1').bind(email).first())
+    ?? (await env.DB.prepare('INSERT INTO users (sub, email) VALUES (?1, ?2) RETURNING id').bind(`password:${email}`, email).first());
+  return { token: await newSession(env, user.id, 'admin'), email };
 }
 
 // Запити входу йдуть без кукі й власних заголовків: ключ сеансу лежить у тілі.
@@ -195,6 +244,12 @@ async function auth(request, url, env) {
   if (request.method !== 'POST') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
   if (!(await allow(request, env, 'read'))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
   const body = await readBody(request);
+  if (url.pathname === '/auth/password') {
+    // Пароль приймається лише зі сторінки /admin самого сервера.
+    if (origin !== url.origin) return json({ error: 'Запит не з цього сервісу.' }, 403, cors);
+    const { status = 200, ...data } = await passwordLogin(request, body, env);
+    return json(data, status, cors);
+  }
   if (url.pathname === '/auth/redeem') {
     const signed = await redeem(body, url, origin, env);
     return signed ? json(signed, 200, cors) : json({ error: 'Вхід не вдався, спробуйте ще раз.' }, 401, cors);
@@ -221,7 +276,7 @@ async function auth(request, url, env) {
   const { results } = await env.DB.prepare('SELECT status, count(*) AS n FROM posts WHERE user_id = ?1 GROUP BY status').bind(user.id).all();
   const many = (status) => results.find((row) => row.status === status)?.n ?? 0;
   // Стовпчики власника схвалюються самі, тож для нього статус такий самий, як у довіреного.
-  const status = user.email === ownerEmail(env) ? 'trusted' : user.status;
+  const status = isAdmin(env, user.email) ? 'trusted' : user.status;
   return json({ email: user.email, status, approved: many('approved'), rejected: many('rejected'), pending: many('pending') }, 200, cors);
 }
 
@@ -265,7 +320,7 @@ async function addPost(body, env, from) {
   const user = body.token ? await session(body.token, env, 'app') : null;
   const out = body.token && !user ? { signedOut: true } : {};
   if (user?.status === 'blocked') return json({ error: 'Надсилання для вас вимкнене.', blocked: true }, 403);
-  const owner = !!user && user.email === ownerEmail(env);
+  const owner = !!user && isAdmin(env, user.email);
   if (user && !owner && (await count(env, `${today()}:user:${user.id}`)) > DAY_LIMITS.user) {
     return json({ error: 'На сьогодні ваших стовпчиків досить, спробуйте завтра.' }, 429);
   }
@@ -327,10 +382,10 @@ async function admin(request, url, env) {
   const spent = await env.DB.prepare('SELECT n FROM hits WHERE key = ?1').bind(failed).first();
   if (spent?.n >= DAY_LIMITS.denied) return json({ error: 'Забагато спроб, спробуйте завтра.' }, 429);
   const given = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
-  // Власник: запасний ключ або сеанс входу через Google з його поштою.
+  // Сеанс адміна (вхід через Google чи з паролем). ADMIN_KEY діє, лише якщо його задано.
   if (!(await isOwner(given, env)) && !(await session(given, env, 'admin'))) {
     await count(env, failed);
-    return json({ error: 'Невірний ключ.' }, 401);
+    return json({ error: 'Увійдіть знову.' }, 401);
   }
   if (request.method === 'GET' && url.pathname === '/admin/pending') {
     const { results } = await env.DB.prepare(`${WITH_AUTHOR} WHERE p.status = 'pending' ORDER BY p.ref, p.km LIMIT 500`).all();
@@ -393,6 +448,8 @@ async function admin(request, url, env) {
 export default {
   limits: DAY_LIMITS,
   network,
+  hashPassword,
+  isAdmin,
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
@@ -448,12 +505,13 @@ li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-botto
 ul { list-style: none; padding: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .keep { display: flex; gap: 8px; align-items: center; width: 100%; }
+[hidden] { display: none !important; }
 </style>
 <h1>Нові стовпчики</h1>
+<div id="signin">
+<form id="login" class="row"><input id="email" type="email" autocomplete="username" placeholder="Пошта" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Увійти</button></form>
 ${google ? '<div class="row"><button id="google" type="button">Увійти через Google</button></div>' : ''}
-<details${google ? '' : ' open'}><summary>Ключ власника${google ? ' (запасний вхід)' : ''}</summary>
-<form id="login" class="row"><input id="key" type="password" autocomplete="current-password" placeholder="Ключ власника" required><button>Показати чергу</button><label class="keep"><input id="keep" type="checkbox"> Запам'ятати на цьому пристрої</label></form>
-</details>
+</div>
 <p id="status"></p>
 <div id="tools" hidden>
   <form id="find" class="row"><input id="road" placeholder="Траса, напр. М-06" autocomplete="off"><button>Показати схвалені</button></form>
@@ -461,11 +519,10 @@ ${google ? '<div class="row"><button id="google" type="button">Увійти че
   <label class="keep"><input id="generated" type="checkbox"> Показувати всім згенеровані стовпчики</label>
   <div class="row" id="actions"><button id="all" type="button">Вибрати всі</button><button id="approve" type="button">Схвалити вибрані</button><button id="remove" type="button">Відхилити вибрані</button></div>
   <ul id="list"></ul>
-  <div class="row"><button id="export" type="button">Завантажити копію бази</button><button id="signout" type="button" hidden>Вийти</button></div>
+  <div class="row"><button id="export" type="button">Завантажити копію бази</button><button id="signout" type="button">Вийти</button></div>
 </div>
 <script nonce="${nonce}">
 const $ = (id) => document.getElementById(id);
-const STORE = 'trasa247:admin-key';
 const SESSION = 'trasa247:admin-session';
 const VERIFIER = 'trasa247:admin-verifier';
 let key = '';
@@ -476,8 +533,12 @@ async function call(path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
-  // Ключ чи сеанс уже не діє: збережене більше не пробуємо, щоб не витратити спроби.
-  if (response.status === 401) for (const name of [STORE, SESSION]) if (localStorage.getItem(name) === key) localStorage.removeItem(name);
+  // Сеанс уже не діє: прибираємо його й показуємо форму входу.
+  if (response.status === 401) {
+    localStorage.removeItem(SESSION);
+    $('signin').hidden = false;
+    $('tools').hidden = true;
+  }
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -534,9 +595,7 @@ function render(posts) {
 async function refresh() {
   const { posts } = await call('/admin/pending');
   $('tools').hidden = false;
-  const signed = localStorage.getItem(SESSION) === key;
-  $('signout').hidden = !signed;
-  if ($('google')) $('google').hidden = signed;
+  $('signin').hidden = true;
   say(posts.length ? 'Чекають перевірки: ' + posts.length : 'Черга порожня.');
   render(posts);
   $('generated').checked = (await call('/admin/settings')).generated;
@@ -545,13 +604,14 @@ const guard = (work) => async (event) => {
   event.preventDefault();
   try { await work(); } catch (error) { say(error.message); }
 };
-// Зберігаємо лише ключ, з яким черга вже відкрилася. Знята галочка стирає його одразу.
-function remember() {
-  if (!$('keep').checked) localStorage.removeItem(STORE);
-  else if (!$('tools').hidden && $('key').value === key) localStorage.setItem(STORE, key);
-}
-$('login').addEventListener('submit', guard(async () => { key = $('key').value; await refresh(); remember(); }));
-$('keep').addEventListener('change', remember);
+$('login').addEventListener('submit', guard(async () => {
+  say('Перевіряємо…');
+  const { token } = await post('/auth/password', { email: $('email').value, password: $('password').value });
+  $('password').value = '';
+  localStorage.setItem(SESSION, token);
+  key = token;
+  await refresh();
+}));
 $('find').addEventListener('submit', guard(async () => {
   const { posts } = await call('/admin/approved?ref=' + encodeURIComponent($('road').value.trim()));
   say('Схвалених на цій трасі: ' + posts.length);
@@ -607,7 +667,7 @@ $('signout').addEventListener('click', guard(async () => {
   localStorage.removeItem(SESSION);
   location.reload();
 }));
-const REASONS = { 'not-owner': 'Це не обліковий запис власника.', cancelled: 'Вхід скасовано.', google: 'Google не підтвердив вхід, спробуйте ще раз.', busy: 'Забагато нових користувачів, спробуйте завтра.' };
+const REASONS = { 'not-owner': 'Це не обліковий запис адміна.', cancelled: 'Вхід скасовано.', google: 'Google не підтвердив вхід, спробуйте ще раз.', busy: 'Забагато нових користувачів, спробуйте завтра.' };
 async function start() {
   const back = new URLSearchParams(location.hash.slice(1));
   // Одноразовий дозвіл прибираємо з адреси відразу.
@@ -618,22 +678,10 @@ async function start() {
     localStorage.removeItem(VERIFIER);
     localStorage.setItem(SESSION, token);
   }
-  const signed = localStorage.getItem(SESSION);
-  const saved = localStorage.getItem(STORE);
-  if (saved) {
-    $('key').value = saved;
-    $('keep').checked = true;
-  }
-  if (!signed && !saved) return;
-  key = signed || saved;
-  try {
-    await refresh();
-  } catch (error) {
-    // Сеанс входу прострочений (його вже стерто): пробуємо збережений ключ.
-    if (!signed || !saved || localStorage.getItem(SESSION)) throw error;
-    key = saved;
-    await refresh();
-  }
+  // Ключ, збережений попередньою сторінкою, більше не потрібен.
+  localStorage.removeItem('trasa247:admin-key');
+  key = localStorage.getItem(SESSION) ?? '';
+  if (key) await refresh();
 }
 start().catch((error) => say(error.message));
 </script>

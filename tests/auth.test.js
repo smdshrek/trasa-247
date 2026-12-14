@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/worker.js';
 import { localDb } from '../server/local.mjs';
+import { setPassword } from '../server/password.mjs';
 
 const API = 'https://api.example';
 const SITE = 'https://site.example';
@@ -216,4 +217,83 @@ test('власник вмикає й вимикає згенеровані ст�
   await send(env, '/admin/settings', { generated: false }, adminKey);
   assert.equal((await call(env, '/config')).data.generated, false);
   assert.equal((await call(env, '/config', { origin: 'https://other.example' })).status, 403);
+});
+
+const PASSWORD = 'correct horse battery';
+const passwordEnv = async (extra) => {
+  const env = newEnv({ ADMIN_EMAIL: `${OWNER}, Second@Example.com`, ...extra });
+  for (const email of [OWNER, 'second@example.com']) await setPassword(env.DB, env, email, PASSWORD);
+  return env;
+};
+const enter = (env, email, password = PASSWORD, extra = {}) => send(env, '/auth/password', { email, password }, { origin: API, ...extra });
+
+test('обидва адміни входять з паролем і бачать чергу, а інші ні', async () => {
+  const env = await passwordEnv();
+  for (const email of ['Owner@Example.com', 'second@example.com']) {
+    const signed = await enter(env, email);
+    assert.equal(signed.status, 200);
+    assert.equal((await call(env, '/admin/pending', { key: signed.data.token, origin: null })).status, 200);
+  }
+  assert.equal((await enter(env, OWNER, 'wrong password 1')).status, 401);
+  assert.equal((await enter(env, 'driver@example.com')).status, 401);
+  assert.equal((await enter(env, OWNER, '')).status, 401);
+  // Пароль у відкритому вигляді ніде не лежить.
+  const saved = await env.DB.prepare('SELECT * FROM passwords WHERE email = ?1').bind(OWNER).first();
+  assert.ok(!JSON.stringify(saved).includes(PASSWORD));
+});
+
+test('пароль приймається лише зі сторінки самого сервера', async () => {
+  const env = await passwordEnv();
+  assert.equal((await enter(env, OWNER, PASSWORD, { origin: SITE })).status, 403);
+  assert.equal((await enter(env, OWNER, PASSWORD, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await enter(env, OWNER, PASSWORD, { origin: null })).status, 403);
+});
+
+test('зміна пароля й вилучення з адмінів припиняють старі входи', async () => {
+  const env = await passwordEnv();
+  const token = (await enter(env, OWNER)).data.token;
+  assert.equal((await call({ ...env, ADMIN_EMAIL: 'second@example.com' }, '/admin/pending', { key: token, origin: null })).status, 401);
+  await setPassword(env.DB, env, OWNER, 'another long password');
+  assert.equal((await call(env, '/admin/pending', { key: token, origin: null })).status, 401);
+  assert.equal((await enter(env, OWNER)).status, 401);
+  await assert.rejects(setPassword(env.DB, env, 'driver@example.com', PASSWORD), /ADMIN_EMAIL/);
+  await assert.rejects(setPassword(env.DB, env, OWNER, 'short'), /12/);
+});
+
+test('підбір пароля зупиняється і з однієї адреси, і з багатьох', async () => {
+  const env = await passwordEnv();
+  // Менше кіл обчислення лише тут: спроб багато, а перевіряється їхня межа.
+  const quick = await worker.hashPassword(PASSWORD, undefined, 1000);
+  await env.DB.prepare('UPDATE passwords SET salt = ?1, hash = ?2, iterations = ?3').bind(quick.salt, quick.hash, quick.iterations).run();
+  for (let i = 0; i < worker.limits.password; i += 1) await enter(env, OWNER, `wrong password ${i}`);
+  assert.equal((await enter(env, OWNER)).status, 429);
+  // Багато адрес: обліковий запис теж має свою межу.
+  for (let i = worker.limits.password; i < worker.limits.account; i += 1) await enter(env, OWNER, 'wrong password', { ip: `10.0.1.${i}` });
+  assert.equal((await enter(env, OWNER, PASSWORD, { ip: '10.0.2.1' })).status, 429);
+  // Другого адміна це не зачіпає.
+  assert.equal((await enter(env, 'second@example.com', PASSWORD, { ip: '10.0.2.2' })).status, 200);
+});
+
+test('вхід через Google після пароля не створює другого користувача', async () => {
+  const env = await passwordEnv();
+  await enter(env, OWNER);
+  await signIn(env, { to: 'admin', email: OWNER, sub: 'google-owner' });
+  const { results } = await env.DB.prepare('SELECT sub FROM users').all();
+  assert.deepEqual(results.map((row) => row.sub), ['google-owner']);
+  assert.equal((await enter(env, OWNER)).status, 200);
+});
+
+test('хвиля спроб входу не займає весь сервер, а межа не видає пошту адміна', async () => {
+  const env = await passwordEnv();
+  const wave = await Promise.all(Array.from({ length: 6 }, () => enter(env, OWNER, 'wrong password')));
+  assert.equal(wave.filter((r) => r.status === 401).length, 2);
+  assert.equal(wave.filter((r) => r.status === 429).length, 4);
+  assert.equal((await enter(env, OWNER)).status, 200);
+  // Чужа пошта впирається в ту саму межу, що й адмінська.
+  const quick = await worker.hashPassword(PASSWORD, undefined, 1000);
+  await env.DB.prepare('UPDATE passwords SET salt = ?1, hash = ?2, iterations = ?3').bind(quick.salt, quick.hash, quick.iterations).run();
+  const answers = [];
+  for (let i = 0; i <= worker.limits.account; i += 1) answers.push((await enter(env, 'driver@example.com', 'wrong password', { ip: `10.1.0.${i}` })).status);
+  assert.equal(answers.at(-2), 401);
+  assert.equal(answers.at(-1), 429);
 });

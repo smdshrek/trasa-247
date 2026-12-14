@@ -25,6 +25,7 @@ services:
       resources:
         limits:
           memory: 256m
+          cpus: "1.0"
           pids: 64
     logging:
       driver: json-file

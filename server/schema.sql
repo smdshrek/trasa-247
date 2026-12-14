@@ -47,5 +47,8 @@ CREATE TABLE IF NOT EXISTS logins (
   user_id INTEGER
 ) WITHOUT ROWID;
 
+-- Паролі адмінів (лише сіль і відбиток). Задаються командою на сервері: set-password.sh.
+CREATE TABLE IF NOT EXISTS passwords (email TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, iterations INTEGER NOT NULL) WITHOUT ROWID;
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;

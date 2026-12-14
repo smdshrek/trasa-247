@@ -3,6 +3,8 @@
 # воно не показується на екрані й не лишається в історії команд.
 #   sh ~/trasa247/site/server/set-secret.sh ADMIN_KEY
 set -eu
+trap 'stty echo 2>/dev/null || true' EXIT
+trap 'exit 1' INT TERM
 name=${1:?Вкажіть назву змінної, наприклад ADMIN_KEY}
 file="$HOME/trasa247/api.env"
 printf '%s (вставте й натисніть Enter): ' "$name"

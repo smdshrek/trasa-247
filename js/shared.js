@@ -81,6 +81,22 @@ export async function sendPost({ ref, km, lat, lon }) {
   }
 }
 
+// Скарга на стовпчик: надсилається місце самого стовпчика, а не людини.
+// 'sent': прийнято, 'limit': на сьогодні досить, 'failed': не вдалося.
+export async function sendReport({ ref, km, lat, lon, source }, kind) {
+  if (!sharing) return 'failed';
+  try {
+    const response = await fetch(`${SHARED_API}/reports`, {
+      method: 'POST',
+      body: JSON.stringify({ ref, km, lat, lon, kind, source }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok ? 'sent' : response.status === 429 ? 'limit' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 export const signedIn = () => !!store()?.getItem(SESSION);
 
 // Що вмикає власник на сервері. Зберігаємо, щоб без зв'язку поводитися так само.

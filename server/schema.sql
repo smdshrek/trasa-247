@@ -50,5 +50,19 @@ CREATE TABLE IF NOT EXISTS logins (
 -- Паролі адмінів (лише сіль і відбиток). Задаються командою на сервері: set-password.sh.
 CREATE TABLE IF NOT EXISTS passwords (email TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, iterations INTEGER NOT NULL) WITHOUT ROWID;
 
+-- Скарги «тут помилка»: місце самого стовпчика, не людини. sender не дає повторити ту саму скаргу за день.
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref TEXT NOT NULL,
+  km REAL NOT NULL,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT (date('now')),
+  UNIQUE (ref, km, lat, lon, kind, sender)
+);
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;

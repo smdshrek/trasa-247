@@ -14,8 +14,11 @@ const NEAR_KM = 41; // км: стовпчики траси біля вказан
 const LIMIT = 90;
 const LIMIT_KM = 20;
 const PENDING_LIMIT = 1000;
+const REPORT_LIMIT = 500; // нерозглянутих скарг разом
+const REPORT_KINDS = ['missing', 'number', 'place'];
+const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200 };
 const PASSWORD_ROUNDS = 600000; // PBKDF2-SHA256; Cloudflare Workers стільки не дають, потрібен власний сервер
 const SESSION_SECONDS = { app: 180 * 86400, admin: 7 * 86400 };
 const LOGIN_SECONDS = 600; // стільки є на сторінку Google
@@ -346,6 +349,51 @@ async function addPost(body, env, from) {
   return json({ ok: true, ...out });
 }
 
+// Скарга на стовпчик. Нічого не міняє сама: лише потрапляє до власника.
+async function addReport(body, env, from) {
+  const { ref, kind, source } = body ?? {};
+  const km = typeof body?.km === 'number' ? number(body.km, 0, 2000) : null;
+  const lat = typeof body?.lat === 'number' ? number(body.lat, 44, 53) : null;
+  const lon = typeof body?.lon === 'number' ? number(body.lon, 22, 41) : null;
+  if (typeof ref !== 'string' || !REF.test(ref) || km === null || lat === null || lon === null || !REPORT_KINDS.includes(kind) || !REPORT_SOURCES.includes(source)) {
+    return json({ error: 'Незрозуміла скарга.' }, 400);
+  }
+  if ((await count(env, `${today()}:reports`)) > DAY_LIMITS.reports) return json({ error: 'На сьогодні скарг досить, спробуйте завтра.' }, 429);
+  const { n } = await env.DB.prepare('SELECT count(*) AS n FROM reports').first();
+  if (n >= REPORT_LIMIT) return json({ error: 'Забагато нерозглянутих скарг, спробуйте пізніше.' }, 503);
+  const round = (value) => Math.round(value * 100000) / 100000;
+  await env.DB.prepare('INSERT OR IGNORE INTO reports (ref, km, lat, lon, kind, source, sender) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+    .bind(ref, km, round(lat), round(lon), kind, source, from.slice(0, 12)).run();
+  return json({ ok: true });
+}
+
+// Схвалений стовпчик спільної бази, на який скаржаться, якщо такий є.
+async function reported(env, report) {
+  const { results } = await env.DB.prepare("SELECT id, lat, lon FROM posts WHERE status = 'approved' AND ref = ?1 AND km = ?2").bind(report.ref, report.km).all();
+  return results.find((post) => meters(post, report) < 200)?.id;
+}
+
+// Однакові скарги разом.
+async function listReports(env) {
+  const { results } = await env.DB.prepare(
+    'SELECT min(id) AS id, ref, km, lat, lon, kind, min(source) AS source, count(*) AS n FROM reports GROUP BY ref, km, lat, lon, kind ORDER BY n DESC, id LIMIT 200',
+  ).all();
+  for (const report of results) report.postId = await reported(env, report);
+  return results;
+}
+
+// Закрити всі однакові скарги; remove відхиляє стовпчик і закриває всі скарги на нього.
+async function closeReport(env, id, remove) {
+  const report = await env.DB.prepare('SELECT ref, km, lat, lon, kind FROM reports WHERE id = ?1').bind(id).first();
+  if (!report) return;
+  if (remove) {
+    const post = await reported(env, report);
+    if (post) await env.DB.prepare("UPDATE posts SET status = 'rejected', auto = 0 WHERE id = ?1").bind(post).run();
+  }
+  await env.DB.prepare('DELETE FROM reports WHERE ref = ?1 AND km = ?2 AND lat = ?3 AND lon = ?4 AND (?5 IS NULL OR kind = ?5)')
+    .bind(report.ref, report.km, report.lat, report.lon, remove ? null : report.kind).run();
+}
+
 const WITH_AUTHOR = `SELECT p.id, p.ref, p.km, p.lat, p.lon, p.sender, u.email,
   (SELECT a.email FROM users a WHERE a.id = p.approved_by) AS approver,
   (SELECT count(*) FROM posts r WHERE r.user_id = p.user_id AND r.status = 'rejected') AS rejected
@@ -398,6 +446,13 @@ async function admin(request, url, env) {
       if (away.length) post.twin = Math.round(Math.min(...away));
     }
     return json({ posts: results });
+  }
+  if (request.method === 'GET' && url.pathname === '/admin/reports') return json({ reports: await listReports(env) });
+  if (request.method === 'POST' && url.pathname === '/admin/report') {
+    const { id, remove } = (await readBody(request)) ?? {};
+    if (!Number.isInteger(id)) return json({ error: 'Нічого не вибрано.' }, 400);
+    await closeReport(env, id, remove === true);
+    return json({ ok: true });
   }
   // Схвалені без власника (від довірених): для вибіркової перевірки.
   if (request.method === 'GET' && url.pathname === '/admin/auto') {
@@ -461,7 +516,8 @@ export default {
         if (!from || !origins(env).includes(from)) return json({ error: 'Запит не з цього сервісу.' }, 403);
         return json({ signin: googleReady(env), generated: await showGenerated(env) }, 200, { 'access-control-allow-origin': from, vary: 'Origin' });
       }
-      if (url.pathname !== '/posts') return json({ error: 'Немає такої сторінки.' }, 404);
+      const report = url.pathname === '/reports';
+      if (url.pathname !== '/posts' && !report) return json({ error: 'Немає такої сторінки.' }, 404);
 
       // Браузер завжди повідомляє, з якого сайту запит. Це не захист від програм, а бар’єр від чужих сайтів.
       const origin = request.headers.get('origin');
@@ -470,12 +526,14 @@ export default {
       if (request.method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
       }
-      if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      const kind = request.method === 'GET' ? 'read' : 'write';
+      if (request.method !== 'POST' && (report || request.method !== 'GET')) return json({ error: 'Такий запит не підтримується.' }, 405, cors);
+      const kind = report ? 'report' : request.method === 'GET' ? 'read' : 'write';
       if (!(await allow(request, env, kind))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
 
       let response;
-      if (kind === 'read') {
+      if (report) {
+        response = await addReport(await readBody(request), env, await sender(request, env));
+      } else if (kind === 'read') {
         const { posts, error } = await readPosts(url, env);
         response = error ? json({ error }, 400) : json({ posts });
       } else {
@@ -515,7 +573,7 @@ ${google ? '<div class="row"><button id="google" type="button">Увійти че
 <p id="status"></p>
 <div id="tools" hidden>
   <form id="find" class="row"><input id="road" placeholder="Траса, напр. М-06" autocomplete="off"><button>Показати схвалені</button></form>
-  <div class="row"><button id="queue" type="button">Черга</button><button id="auto" type="button">Схвалені самі</button><button id="users" type="button">Користувачі</button></div>
+  <div class="row"><button id="queue" type="button">Черга</button><button id="auto" type="button">Схвалені самі</button><button id="users" type="button">Користувачі</button><button id="reports" type="button">Скарги</button></div>
   <label class="keep"><input id="generated" type="checkbox"> Показувати всім згенеровані стовпчики</label>
   <div class="row" id="actions"><button id="all" type="button">Вибрати всі</button><button id="approve" type="button">Схвалити вибрані</button><button id="remove" type="button">Відхилити вибрані</button></div>
   <ul id="list"></ul>
@@ -560,6 +618,43 @@ function renderUsers(users) {
     return item;
   }));
 }
+const KINDS = { missing: 'стовпчика немає', number: 'на стовпчику інше число', place: 'стоїть в іншому місці' };
+const SOURCES = { osm: 'з OpenStreetMap', shared: 'від користувачів', generated: 'згенерований', computed: 'обчислене місце' };
+function mapLink(point) {
+  const map = document.createElement('a');
+  map.href = 'https://www.openstreetmap.org/?mlat=' + point.lat + '&mlon=' + point.lon + '#map=16/' + point.lat + '/' + point.lon;
+  map.target = '_blank';
+  map.rel = 'noreferrer';
+  map.textContent = 'на карті';
+  return map;
+}
+function renderReports(reports) {
+  $('actions').hidden = true;
+  $('list').replaceChildren(...reports.map((report) => {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = report.ref + ', ' + report.km + ' км (' + SOURCES[report.source] + '): ' + KINDS[report.kind] + (report.n > 1 ? ', скарг: ' + report.n : '');
+    item.append(text, mapLink(report));
+    const close = (label, remove) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', guard(async () => {
+        await call('/admin/report', { id: report.id, remove });
+        await showReports();
+      }));
+      item.append(button);
+    };
+    if (report.postId) close('Прибрати стовпчик', true);
+    close('Закрити скаргу', false);
+    return item;
+  }));
+}
+async function showReports() {
+  const { reports } = await call('/admin/reports');
+  say(reports.length ? 'Скарги: ' + reports.length : 'Скарг немає.');
+  renderReports(reports);
+}
 function render(posts) {
   $('actions').hidden = false;
   $('list').replaceChildren(...posts.map((post) => {
@@ -573,12 +668,7 @@ function render(posts) {
     if (post.email) text.textContent += ', ' + post.email + (post.rejected ? ' (відхилено раніше: ' + post.rejected + ')' : '');
     if (post.approver && post.approver !== post.email) text.textContent += ', підтвердив ' + post.approver;
     if (post.twin !== undefined) text.textContent += ' (увага: такий кілометр уже є за ' + post.twin + ' м)';
-    const map = document.createElement('a');
-    map.href = 'https://www.openstreetmap.org/?mlat=' + post.lat + '&mlon=' + post.lon + '#map=16/' + post.lat + '/' + post.lon;
-    map.target = '_blank';
-    map.rel = 'noreferrer';
-    map.textContent = 'на карті';
-    item.append(box, text, map);
+    item.append(box, text, mapLink(post));
     if (post.sender) {
       // Позначає все від того самого відправника за той день.
       const same = document.createElement('button');
@@ -596,7 +686,8 @@ async function refresh() {
   const { posts } = await call('/admin/pending');
   $('tools').hidden = false;
   $('signin').hidden = true;
-  say(posts.length ? 'Чекають перевірки: ' + posts.length : 'Черга порожня.');
+  const { reports } = await call('/admin/reports');
+  say((posts.length ? 'Чекають перевірки: ' + posts.length : 'Черга порожня.') + (reports.length ? ' Скарг: ' + reports.length + '.' : ''));
   render(posts);
   $('generated').checked = (await call('/admin/settings')).generated;
 }
@@ -629,6 +720,7 @@ $('auto').addEventListener('click', guard(async () => {
   say('Останні схвалені без вас: ' + posts.length);
   render(posts);
 }));
+$('reports').addEventListener('click', guard(showReports));
 $('users').addEventListener('click', guard(async () => {
   const { users } = await call('/admin/users');
   say(users.length ? 'Користувачів: ' + users.length : 'Ще ніхто не входив.');

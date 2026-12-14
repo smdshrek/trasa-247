@@ -1,6 +1,6 @@
 import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
-import { sharing, loadNear, loadKm, sendPost, sendFailure, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
+import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
 import { roll, initSheet, createRibbon } from './ui.js';
@@ -123,8 +123,47 @@ function show(title, details = '', point = null) {
   $('result-details').textContent = details;
   $('copy').hidden = !point;
   $('copy').textContent = 'Скопіювати для рятувальників';
+  offerReport();
   if (point) shareText = `${title}. Координати: ${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`;
 }
+
+// «Тут помилка»: про стовпчик, за яким показано відповідь. Свої стовпчики людина править сама.
+let reportable = null;
+const sourceOf = (post) => (post.own ? null : post.calculated ? 'generated' : post.shared ? 'shared' : 'osm');
+
+function offerReport(ref, post, source) {
+  reportable = sharing && source ? { ref, km: post.km, lat: post.lat, lon: post.lon, source } : null;
+  $('report').hidden = !reportable;
+  $('report').disabled = false;
+  $('report').textContent = 'Тут помилка';
+  $('report-form').hidden = true;
+}
+
+$('report').addEventListener('click', () => {
+  $('report-title').textContent = `Що не так зі стовпчиком ${reportable.ref}, ${reportable.km} км? Надішлемо лише його місце, не ваше.`;
+  $('report').hidden = true;
+  $('report-form').hidden = false;
+});
+
+$('report-form').addEventListener('click', async (event) => {
+  const kind = event.target.closest('button')?.dataset.kind;
+  if (kind === undefined) return;
+  const post = reportable;
+  $('report-form').hidden = true;
+  $('report').hidden = false;
+  if (!kind) return;
+  $('report').disabled = true;
+  $('report').textContent = 'Надсилаю…';
+  const result = await sendReport(post, kind);
+  // Поки чекали, могли показати вже інший стовпчик.
+  if (post !== reportable) return;
+  $('report').disabled = result !== 'failed';
+  $('report').textContent = {
+    sent: 'Дякуємо, перевіримо',
+    limit: 'На сьогодні скарг досить',
+    failed: 'Не надіслано. Спробувати ще',
+  }[result];
+});
 
 // Великий стовпчик над повідомленням: траса, кілометр і скільки до наступного.
 async function showPost(ref, km, note = '') {
@@ -194,6 +233,7 @@ function whereAmI(position) {
       }
       const other = !found.sure && found.alternative !== null ? `Або ${found.alternative.toFixed(1)} км: напрямок невідомий` : '';
       showPost(ref, found.km, other);
+      offerReport(ref, found.post, sourceOf(found.post));
       showRibbon(ref, found.km, true);
     };
   });
@@ -235,16 +275,17 @@ function findKm(ref, km) {
     }
     const sorted = [...posts].sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km));
     const nearest = sorted[0];
-    const done = (point, details) => () => {
+    const done = (point, details, about) => () => {
       setSheet('mid');
       pin(point, `${ref}, ${km} км`, true);
       map.setView([point.lat, point.lon], 14);
       show(`Траса ${ref}, ${km} км`, details, point);
       showPost(ref, km);
       showRibbon(ref, km);
+      offerReport(ref, about.post, about.source);
     };
     const source = nearest.own ? ', який ви записали' : nearest.shared ? ', який позначили користувачі' : ' з OpenStreetMap';
-    if (Math.abs(nearest.km - km) < 0.05) return done(nearest, `За стовпчиком${source}.`);
+    if (Math.abs(nearest.km - km) < 0.05) return done(nearest, `За стовпчиком${source}.`, { post: nearest, source: sourceOf(nearest) });
 
     const lows = sorted.filter((p) => p.km < km).slice(0, 3);
     const highs = sorted.filter((p) => p.km > km).slice(0, 3);
@@ -255,12 +296,12 @@ function findKm(ref, km) {
       const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
       const ways = await roadAround(middle, ref, Math.round(straight / 2 + 5000));
       const point = pointBetween(buildGraph(ways), low, high, km);
-      if (point) return done(point, `Приблизно: обчислено між стовпчиками ${low.km} і ${high.km} км.`);
+      if (point) return done(point, `Приблизно: обчислено між стовпчиками ${low.km} і ${high.km} км.`, { post: { km, lat: point.lat, lon: point.lon }, source: 'computed' });
     }
     // За крайніми відомими стовпчиками: беремо найближчий згенерований.
     if (config().generated) {
       const made = (await fillSection(posts, roadGraph(ref))).posts.find((p) => Math.abs(p.km - km) <= 0.5);
-      if (made) return done(made, `Приблизно: згенерований стовпчик ${made.km} км. Перевірте на місці.`);
+      if (made) return done(made, `Приблизно: згенерований стовпчик ${made.km} км. Перевірте на місці.`, { post: made, source: 'generated' });
     }
     return () => {
       pin(nearest, `Стовпчик ${nearest.km} км`);

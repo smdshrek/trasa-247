@@ -1,0 +1,30 @@
+name: Перевірка сайту
+
+# Щогодини перевіряє, чи відкривається сайт і чи відповідає сервер бази.
+# Якщо ні, запуск падає і GitHub надсилає листа.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Кілька спроб, щоб не турбувати через коротке перезавантаження.
+      TRY: --silent --show-error --fail --max-time 30 --retry 4 --retry-delay 60 --retry-all-errors
+    steps:
+      - name: Сайт відкривається
+        run: |
+          curl $TRY -o page.html https://trasa247.online/
+          grep -q 'Траса 247' page.html
+
+      # Запит про трасу, якої не існує: він проходить через базу, але не забирає з неї жодних даних.
+      - name: Сервер бази відповідає
+        if: ${{ !cancelled() }}
+        run: |
+          curl $TRY -o answer.json -H 'Origin: https://trasa247.online' 'https://api.trasa247.online/posts?ref=%D0%A2-99-99&km=1999'
+          grep -q '"posts"' answer.json

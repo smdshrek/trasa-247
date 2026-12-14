@@ -1,0 +1,36 @@
+# Сервер сайту забирає гілку deploy. Коміт із main потрапляє туди лише після успішних тестів:
+# якщо вони впали, сайт лишається зі старою версією, а GitHub надсилає власнику листа.
+name: Тести й викладка
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Новіший коміт замінює той, що ще перевіряється: він уже містить його зміни.
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # як на сервері (server/compose.yaml)
+      - run: node --test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Без force: гілку можна лише пересунути вперед.
+      - run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/deploy" -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}

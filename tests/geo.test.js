@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom, checkKm } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
@@ -164,4 +164,32 @@ test('розрив дороги до пів кілометра з\'єднуєт�
   const joined = (gap) => distancesFrom(buildGraph([part(30), part(30.01 + gap)]), [{ a: '50.0000000,30.0000000', b: '50.0000000,30.0100000', t: 0, len: 715 }]).dist.size;
   assert.equal(joined(0.0049), 4);
   assert.equal(joined(0.009), 2);
+});
+
+test('число, що сходиться із сусідами, не викликає попередження', () => {
+  const graph = buildGraph(road);
+  assert.equal(checkKm(graph, at(3000), 13, [post(1000, 11), post(6000, 16)]), null);
+  assert.equal(checkKm(graph, at(3000), 13, []), null);
+});
+
+test('хибне число: називаємо кілометр, що пасує сусідам', () => {
+  const doubt = checkKm(buildGraph(road), at(3000), 11, [post(1000, 11), post(6000, 16)]);
+  assert.deepEqual(doubt.expected, [13]);
+  assert.equal(doubt.post.km, 11);
+  near(doubt.meters, 2000, 20);
+});
+
+test('з одним сусідом пасують два числа', () => {
+  assert.deepEqual(checkKm(buildGraph(road), at(3000), 20, [post(1000, 11)]).expected, [9, 13]);
+});
+
+test('один раніше записаний хибний стовпчик не переважує кількох правильних', () => {
+  const posts = [post(2900, 11), post(1000, 11), post(6000, 16), post(8000, 18)];
+  assert.equal(checkKm(buildGraph(road), at(3000), 13, posts), null);
+});
+
+test('коли двоє сусідів суперечать, числа не пропонуємо', () => {
+  const doubt = checkKm(buildGraph(road), at(3000), 13, [post(2900, 11), post(1000, 11)]);
+  assert.deepEqual(doubt.expected, []);
+  assert.equal(doubt.post.km, 11);
 });

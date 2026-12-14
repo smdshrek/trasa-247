@@ -261,6 +261,38 @@ export function locate(graph, position, posts) {
   };
 }
 
+// Чи сходиться число на новому стовпчику з відомими поруч. null: сходиться або порівняти нема з чим.
+// expected: які кілометри тут пасують (порожньо, якщо сусіди суперечать одне одному),
+// post і meters: найближчий стовпчик, з яким число не сходиться.
+export function checkKm(graph, position, km, posts, limit = 30000) {
+  const here = snap(graph, position, 150);
+  if (!here.length) return null;
+  const from = distancesFrom(graph, here);
+  const near = snapPosts(graph, posts)
+    .map((p) => ({ post: p.post, meters: reach(from, p.snaps).meters }))
+    .filter((p) => p.meters <= limit)
+    .sort((a, b) => a.meters - b.meters)
+    .slice(0, 5);
+  // Відстань по дорозі має дорівнювати різниці кілометрів. Похибка росте з відстанню.
+  const agrees = (n, value) => {
+    const diff = Math.abs(value - n.post.km);
+    return Math.abs(n.meters / 1000 - diff) <= 0.5 + 0.05 * diff;
+  };
+  const against = near.filter((n) => !agrees(n, km));
+  if (!against.length || against.length < near.length - against.length) return null;
+
+  // Числа, що сходяться з найбільшою кількістю сусідів.
+  let expected = [], best = 0;
+  for (const value of near.flatMap((n) => [n.post.km - n.meters / 1000, n.post.km + n.meters / 1000])) {
+    if (value < 0) continue;
+    const score = near.filter((n) => agrees(n, value)).length;
+    if (score > best) [expected, best] = [[value], score];
+    else if (score === best && expected.every((other) => Math.abs(other - value) > 1)) expected.push(value);
+  }
+  expected = expected.map(Math.round).sort((a, b) => a - b);
+  return { expected: expected.includes(Math.round(km)) ? [] : expected, ...against[0] };
+}
+
 // Наступний стовпчик і скільки до нього. direction: 1 — кілометри ростуть, -1 — спадають.
 export function nextPost(km, direction) {
   const post = direction < 0 ? Math.ceil(km) - 1 : Math.floor(km) + 1;

@@ -1,4 +1,4 @@
-import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad } from './geo.js';
+import { buildGraph, locate, pointBetween, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, loadNear, loadKm, sendPost, sendFailure, sendReport, config, loadConfig, signedIn, signIn, finishSignIn, account, signOut, forgetAccount } from './shared.js';
 import { normalizeRef, roadAt, roadAround, roadLines, roadCatalog, searchRoads, surroundings, postsOnRoad, nearestPost, roadsInView, kmHash, readKmHash, readRoadHash, mapUrl } from './data.js';
@@ -408,8 +408,17 @@ let pending = null;
 let markId = 0;
 let marking = false;
 
+// Кнопка знову просто «Зберегти»: попередження про число більше не стосується того, що введено.
+function resetSave() {
+  if (pending) delete pending.confirmed;
+  $('mark-save').textContent = 'Зберегти';
+}
+$('mark-km').addEventListener('input', resetSave);
+$('mark-road').addEventListener('input', resetSave);
+
 function closeMark() {
   markId++;
+  resetSave();
   pending = null;
   $('mark').hidden = true;
 }
@@ -422,6 +431,7 @@ async function openMark(position, extra, title, details = '') {
     if (id !== markId) return;
     const shown = found && { ref, km: found.km, sure: found.sure, alternative: found.alternative ?? null };
     pending = { position, extra: { ...extra, shown } };
+    resetSave();
     marks.clearLayers();
     pin(position, 'Новий стовпчик', true);
     // У режимі карти номер траси лишається з попереднього разу, якщо тут його не видно.
@@ -479,6 +489,16 @@ $('mark-cancel').addEventListener('click', () => {
   $('result').hidden = true;
 });
 
+function doubtText(km, { expected, post, meters }) {
+  const about = expected.length
+    ? `За сусідніми стовпчиками тут приблизно ${expected.join(' або ')} км, а ви ввели ${km}.`
+    : `Число ${km} не сходиться із сусіднім стовпчиком.`;
+  const source = post.own ? 'ваш запис' : post.shared ? 'зі спільної бази' : 'з карти';
+  const distance = meters < 950 ? `${Math.max(1, Math.round(meters / 100)) * 100} м` : `${(meters / 1000).toFixed(1)} км`;
+  const own = post.own ? ' Якщо помиляється той запис, видаліть його в «Мої стовпчики».' : '';
+  return `${about} Стовпчик ${post.km} км (${source}) стоїть за ${distance} по дорозі.${own} Якщо на стовпчику справді ${km}, натисніть «Все одно зберегти».`;
+}
+
 $('mark').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!pending) return;
@@ -493,6 +513,20 @@ $('mark').addEventListener('submit', async (event) => {
     const spot = closestOnRoad(ways, position);
     if (extra.via === 'map' && ways.length && !spot) {
       return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
+    }
+    // Число, що не сходиться із сусідніми стовпчиками, перепитуємо: помилка зсуне всі згенеровані.
+    const typed = `${ref} ${km}`;
+    if (ways.length && pending.confirmed !== typed) {
+      const asked = pending;
+      await loadNear(position, ref);
+      const around = await surroundings(position, ref);
+      if (pending !== asked) return;
+      const doubt = checkKm(buildGraph(around.ways), spot ?? position, km, around.posts);
+      if (doubt) {
+        pending.confirmed = typed;
+        $('mark-save').textContent = 'Все одно зберегти';
+        return show('Перевірте число на стовпчику', doubtText(km, doubt));
+      }
     }
     closeMark();
     // Без поля share лишаються позначки, про які ще не питали.

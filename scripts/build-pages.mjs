@@ -135,8 +135,45 @@ ${list.filter((road) => road.ref[0] === letter).map(item).join('\n')}
     url: `${SITE}/roads/`,
     crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`]],
     body: `    <h1>Траси України</h1>
-    <p>Дороги державного значення. Місцеві дороги (О, С) шукайте в <a href="../">застосунку</a>.</p>
+    <p>Дороги державного значення. Місцеві дороги (О, С) шукайте в <a href="../">застосунку</a>. Знаєте стовпчик, якого тут немає? <a href="contribute.html">Додайте його</a>.</p>
 ${groups}`,
+  });
+}
+
+// Сторінка для тих, хто готовий допомогти: що робити й де стовпчиків бракує найбільше.
+// Рахуємо лише дані OpenStreetMap, без спільної бази користувачів.
+const FEW = 5;
+function contributePage(list) {
+  const state = list.filter((r) => r.ref.length === 4 && 'МНРТ'.includes(r.ref[0]));
+  const none = state.filter((r) => !r.kms.length);
+  const few = state.filter((r) => r.kms.length > 0 && r.kms.length < FEW);
+  const group = (title, roads, note) => (roads.length
+    ? `    <h2>${title}: ${roads.length}</h2>
+    <p>${note}</p>
+    <ul class="roads">
+${roads.map(item).join('\n')}
+    </ul>`
+    : '');
+  const url = `${SITE}/roads/contribute.html`;
+  return page({
+    title: 'Додати кілометровий стовпчик | Траса 247',
+    description: 'Як позначити кілометровий стовпчик за пів хвилини й на яких трасах України їх бракує найбільше.',
+    url,
+    crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], ['Додати стовпчик', url]],
+    body: `    <p class="crumbs"><a href="./">Усі траси</a></p>
+    <h1>Додати кілометровий стовпчик</h1>
+    <p>Відомих стовпчиків поки мало, тому на багатьох ділянках застосунок не може назвати кілометр. Кожен записаний стовпчик це покращує для всіх водіїв.</p>
+    <h2>Як це зробити за пів хвилини</h2>
+    <ol>
+      <li>Відкрийте <a href="../">застосунок</a> і додайте його на головний екран телефона.</li>
+      <li>Біля стовпчика натисніть «Біля стовпчика». Не на місці? Натисніть «Позначити» й торкніться карти.</li>
+      <li>Введіть число з таблички. Якщо воно не сходиться із сусідніми, застосунок попередить.</li>
+      <li>Поставте галочку «Додати в спільну базу»: після перевірки стовпчик побачать усі.</li>
+    </ol>
+    <p><strong>За кермом телефоном не користуйтеся.</strong> У режимі водіння стовпчик записує пасажир кнопкою «Записати стовпчик».</p>
+    <p>Скільки відомо зараз: стовпчики є на ${state.length - none.length} трасах із ${state.length} державного значення.</p>
+${group('Траси без жодного стовпчика', none, 'Тут кожен записаний стовпчик особливо корисний.')}
+${group(`Траси, де відомо менше ${FEW} стовпчиків`, few, 'Додайте ще, і кілометр визначатиметься точніше.')}`,
   });
 }
 
@@ -169,7 +206,8 @@ async function render() {
     ];
   }));
   pages.set('roads/index.html', indexPage(list));
-  const urls = [`${SITE}/`, `${SITE}/privacy.html`, `${SITE}/roads/`, ...list.map((r) => `${SITE}/roads/${slug(r.ref)}.html`)];
+  pages.set('roads/contribute.html', contributePage(list));
+  const urls = [`${SITE}/`, `${SITE}/privacy.html`, `${SITE}/roads/`, `${SITE}/roads/contribute.html`, ...list.map((r) => `${SITE}/roads/${slug(r.ref)}.html`)];
   pages.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}

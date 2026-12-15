@@ -239,3 +239,13 @@ test('версії системи й браузера та мова беруть
   assert.equal(details('', '').system, '');
   assert.equal(details('x', '<script>').language, '');
 });
+
+test('координати в сповіщенні округлені до п\'яти знаків', async () => {
+  const told = [];
+  const { env, context } = visitor(told);
+  await record(env, { device: DEVICE_ID, point: point({ lat: 49.94815411852069, lon: 24.059572270773607 }) }, context, 1000);
+  const coords = told.find((text) => text.startsWith('📍'));
+  assert.match(coords, /\n49\.94815, 24\.05957\n/);
+  assert.ok(coords.includes('maps?q=49.94815,24.05957'));
+  assert.ok(!coords.includes('9411852069'));
+});

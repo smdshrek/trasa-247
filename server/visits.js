@@ -133,7 +133,9 @@ export async function record(env, body, { user, owner = false, sender, agent, la
     .bind(visitor.id, at, point.lat, point.lon, point.ref, point.km, point.accuracy, point.mode).run();
   if (earlier) return;
   const road = point.ref ? `${point.ref}${point.km === null ? '' : `, км ${point.km}`}` : 'поза трасою';
-  tell(env, `📍 Координати відвідувача (${who}): ${road}${point.accuracy === null ? '' : ` · точність ${point.accuracy} м`}\n${MODE_TEXT[point.mode]}\n${point.lat}, ${point.lon}\nhttps://www.google.com/maps?q=${point.lat},${point.lon}`);
+  // П'ять знаків після коми це близько метра: більше GPS однаково не дає.
+  const [lat, lon] = [point.lat, point.lon].map((value) => value.toFixed(5).replace(/0+$/, '').replace(/\.$/, ''));
+  tell(env, `📍 Координати відвідувача (${who}): ${road}${point.accuracy === null ? '' : ` · точність ${point.accuracy} м`}\n${MODE_TEXT[point.mode]}\n${lat}, ${lon}\nhttps://www.google.com/maps?q=${lat},${lon}`);
 }
 
 // where: частина запиту до visitors, value: її значення ?1.

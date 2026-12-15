@@ -269,6 +269,7 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
 .plate { min-width: 48px; text-align: center; background: var(--paper); border: 2px solid var(--green); border-radius: 7px; padding: 1px 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .plate-own, .plate-shared { background: var(--yellow); border: 3px solid #17211b; color: #17211b; font-weight: 800; }
 .plate-known { background: var(--green); color: #fff; }
+.plate-guess { border: 1px dotted var(--muted); color: var(--muted); font-weight: 400; font-size: .85rem; font-style: italic; }
 .plate-calc { border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; font-size: .85rem; }
 #ribbon-list small { color: var(--muted); margin-left: 16px; font-family: system-ui, sans-serif; }
 #ribbon-list li.gap { border-bottom: 2px dashed var(--muted); }
@@ -321,6 +322,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   font-size: .75rem;
 }
 .km-known { background: var(--green); border-color: #fff; color: #fff; }
+.km-guess { background: rgba(255, 255, 255, .75); border: 1px dotted #7a857d; color: #5d6a61; font-weight: 400; font-style: italic; font-size: .65rem; }
 .km-calc { background: rgba(255, 255, 255, .85); border: 1px dashed #5d6a61; color: #4a554e; font-weight: 500; font-size: .65rem; }
 .km-own, .km-shared { background: var(--yellow); border: 3px solid #17211b; color: #17211b; font-size: .95rem; font-weight: 800; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
 

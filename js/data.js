@@ -158,6 +158,13 @@ function allRoads() {
   return roads;
 }
 
+// Початок траси (точка нульового кілометра): звідти рахуються орієнтовні стовпчики. Без файлу їх просто не буде.
+const allStarts = loader('../data/guess.json', (data) => data.roads);
+export const roadStart = async (ref) => {
+  const [lat, lon] = (await allStarts().catch(() => ({})))[ref] ?? [];
+  return lat === undefined ? null : { lat, lon };
+};
+
 // Назви трас. Без них список працює й далі, лише з номерами.
 const allNames = loader('../data/catalog.json', (data) => data.names);
 

@@ -364,6 +364,56 @@ function pathBeyond(graph, other, anchor, limit) {
   return { path: [anchor, ...path], meters };
 }
 
+// Вузол графа, найближчий до точки.
+function nearestNode(graph, p) {
+  let best = null, meters = Infinity;
+  for (const [node, q] of graph.points) {
+    const d = haversine(p, q);
+    if (d < meters) [best, meters] = [node, d];
+  }
+  return best;
+}
+
+const farthest = (from) => [...from.dist].reduce((best, next) => (next[1] > best[1] ? next : best));
+const atNode = (node) => ({ a: node, b: node, t: 0, len: 0 });
+
+// Орієнтовні стовпчики траси, на якій немає двох відомих: кілометри рахуємо вздовж дороги від її початку
+// (origin) до дальнього кінця. Один відомий стовпчик (anchor) визначає напрямок і зсув відліку.
+// Без жодного відомого це лише здогад: об'їзди міст і відгалуження зсувають числа на кілька кілометрів.
+export function guessSection(graph, origin = null, anchor = null) {
+  if (!graph.points.size) return [];
+  const sweep = (node) => distancesFrom(graph, [atNode(node)]);
+  const spot = anchor && snap(graph, anchor, 300)[0];
+  const node = spot && (spot.t < 0.5 ? spot.a : spot.b);
+  const first = origin ? nearestNode(graph, origin) : farthest(sweep(graph.points.keys().next().value))[0];
+  let toEnd = sweep(first);
+  // Дорога в даних може бути розірвана: тоді початок береться з тієї частини, де лежить відомий стовпчик.
+  if (node && !toEnd.dist.has(node)) {
+    toEnd = sweep(farthest(sweep(node))[0]);
+  }
+  const [end] = farthest(toEnd);
+  let from = toEnd, offset = 0;
+
+  if (node) {
+    // Початок там, де відстань від нього до стовпчика ближча до його кілометра.
+    const back = sweep(end);
+    const error = (d) => Math.abs((d.dist.get(node) ?? Infinity) / 1000 - anchor.km);
+    if (error(back) < error(toEnd)) from = back;
+    offset = anchor.km - from.dist.get(node) / 1000;
+  }
+
+  const [last, total] = farthest(from);
+  if (!(total > 0)) return [];
+  const path = [];
+  for (let n = last; n; n = from.prev.get(n)) path.unshift(graph.points.get(n));
+  const posts = [];
+  for (let km = Math.ceil(offset); (km - offset) * 1000 <= total; km++) {
+    if (km < 0 || (anchor && km === anchor.km)) continue;
+    posts.push({ ...alongPath(path, ((km - offset) * 1000) / total), km });
+  }
+  return posts;
+}
+
 // Усі цілі кілометри однієї траси: між відомими стовпчиками й далі за крайніми, до limit км.
 // graphFor(low, high, around) дає граф дороги між двома стовпчиками та на around метрів довкола.
 // gaps: ділянки, де порахувати не вдалося.

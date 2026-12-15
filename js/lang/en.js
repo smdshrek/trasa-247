@@ -90,6 +90,7 @@ export default {
   'search.byShared': 'Based on a km post marked by users.',
   'search.byOsm': 'Based on a km post from OpenStreetMap.',
   'search.between': 'Approximate: calculated between km posts {low} and {high}.',
+  'search.guessed': 'Estimated: km post {km} counted from the road length from its start, it may be off by a few kilometres. Check on site.',
   'search.generated': 'Approximate: generated km post {km}. Check on site.',
   'search.notExact': '{ref}, km {km}: could not pinpoint',
   'search.nearest': 'The map shows the nearest known km post: {km}.',
@@ -105,6 +106,7 @@ export default {
   'locate.noPosts': 'No known km posts within 30 km, so the kilometre is unknown.',
   'locate.aboutTitle': 'Road {ref}, about km {km}',
   'locate.nearestKnown': 'Nearest known km post: {km}, {distance} km away.',
+  'locate.nearestGuessed': 'Estimated: nearest counted km post {km}, {distance} km away. This road has few known km posts, so the number may be off by a few kilometres.',
   'locate.nearestGenerated': 'Nearest generated km post: {km}, {distance} km away.',
   'locate.orTitle': 'Road {ref}, km {km} or {alt}',
   'locate.onlyOne': 'Only km post {km} is known ({distance} km away), so the counting direction is unknown.',
@@ -187,6 +189,7 @@ export default {
   'ribbon.shared': 'from users',
   'ribbon.known': 'from OpenStreetMap',
   'ribbon.calc': 'generated',
+  'ribbon.guess': 'estimated',
   'section.drawFailed': 'Km posts could not be drawn: {error}',
   'section.markMore': {
     one: 'Mark one more km post on road {ref} and the rest will be filled in.',
@@ -196,6 +199,7 @@ export default {
   'section.gaps': 'No data between km {list}.',
   'section.gapsMore': 'No data between km {list} and elsewhere.',
   'section.known': 'Known km posts on this road: {n}.',
+  'section.guessed': 'Estimated markup: {n} km posts counted from the road length from its start, the numbers may be off by a few kilometres.',
   'section.summary': 'Whole road: {generated} generated, {known} known.',
 
   // My km posts

@@ -41,6 +41,7 @@ jobs:
             git checkout -- data/places.json
             echo '::warning::Населені пункти не оновлені: сервер OpenStreetMap не відповів'
           fi
+      - run: node scripts/build-guess.mjs
       - run: node scripts/build-pages.mjs && node scripts/stamp-sw.mjs
       - run: node scripts/check-data.mjs
         id: check

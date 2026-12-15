@@ -17,6 +17,7 @@ export const MEASURES = {
   'чисел у лініях місцевих доріг': ['roads-local.json', (d) => Object.values(d.roads).flat(2).length, 0.9],
   'назв трас': ['catalog.json', (d) => Object.keys(d.names).length, 0.95],
   'трас із населеними пунктами': ['places.json', (d) => Object.keys(d.roads).length, 0.95],
+  'трас із початком відліку': ['guess.json', (d) => Object.keys(d.roads).length, 0.9],
   'населених пунктів уздовж трас': ['places.json', (d) => Object.values(d.roads).flat().length, 0.9],
 };
 

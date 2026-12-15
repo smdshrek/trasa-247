@@ -1,8 +1,8 @@
 // Обчислення без сторінки: траса й кілометр у точці, згенеровані стовпчики
 // і перевірка числа, яке людина ввела зі стовпчика.
-import { buildGraph, locateWith, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
+import { buildGraph, locateWith, fillSection, guessSection, haversine, closestOnRoad, checkKm } from './geo.js';
 import { loadNear, config } from './shared.js';
-import { roadAt, roadAround, surroundings, postsOnRoad } from './data.js';
+import { roadAt, roadAround, roadLines, roadStart, surroundings, postsOnRoad } from './data.js';
 import { t, metres, km as kilometres } from './i18n.js';
 
 // Дорога між двома стовпчиками траси та ще around метрів довкола.
@@ -23,12 +23,26 @@ export async function estimate(position) {
   return { ref, found: locateWith(graph, position, posts, await generatedPosts(ref)) };
 }
 
+// Дорога траси цілком: на неї лягають орієнтовні стовпчики, коли відомих замало.
+const wholeRoads = new Map();
+const wholeRoad = (ref) => {
+  if (!wholeRoads.has(ref)) wholeRoads.set(ref, roadLines(ref).then((lines) => buildGraph(lines)));
+  return wholeRoads.get(ref);
+};
+
+// Стовпчики всієї траси: пораховані за відомими, а коли відомих менше двох — орієнтовні, від початку
+// траси (з одним відомим стовпчиком він задає напрямок і зсув). Орієнтовні мають guessed: true.
+export async function fillRoad(ref, known) {
+  if (known.length >= 2) return { ...(await fillSection(known, roadGraph(ref))), guessed: false };
+  const posts = guessSection(await wholeRoad(ref), await roadStart(ref), known[0] ?? null);
+  return { posts, gaps: [], guessed: posts.length > 0 };
+}
+
 // Згенеровані стовпчики всієї траси, якщо власник їх не вимкнув.
 export async function generatedPosts(ref) {
-  const known = await postsOnRoad(ref);
-  if (!config().generated || known.length < 2) return [];
-  const { posts } = await fillSection(known, roadGraph(ref));
-  return posts.map((p) => ({ ...p, ref, calculated: true }));
+  if (!config().generated) return [];
+  const { posts, guessed } = await fillRoad(ref, await postsOnRoad(ref));
+  return posts.map((p) => ({ ...p, ref, calculated: true, ...(guessed && { guessed }) }));
 }
 
 export function doubtText(km, { expected, post, meters }) {

@@ -1,8 +1,8 @@
 // Пошук за трасою й кілометром, вибір траси зі списку й посилання на кілометр чи трасу.
-import { buildGraph, pointBetween, fillSection, haversine } from './geo.js';
+import { buildGraph, pointBetween, haversine } from './geo.js';
 import { loadKm, config } from './shared.js';
 import { typedRef, roadAround, roadLines, roadCatalog, searchRoads, postsOnRoad, readKmHash, readRoadHash } from './data.js';
-import { roadGraph } from './estimate.js';
+import { generatedPosts } from './estimate.js';
 import { sourceOf } from './result.js';
 import { t, tt } from './i18n.js';
 
@@ -75,11 +75,6 @@ export function initSearch({ map, setSheet, result, section }) {
     run(async () => {
       await loadKm(ref, km);
       const posts = await postsOnRoad(ref);
-      if (!posts.length) {
-        return () => show(tt('common.roadTitle', { ref }), tt('search.noPosts'));
-      }
-      const sorted = [...posts].sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km));
-      const nearest = sorted[0];
       const done = (point, details, about) => () => {
         setSheet('mid');
         pin(point, t('common.refKm', { ref, km }), true);
@@ -90,6 +85,15 @@ export function initSearch({ map, setSheet, result, section }) {
         offerReport(ref, about.post, about.source);
         offerLink(ref, km);
       };
+      // Згенеровані, а без двох відомих стовпчиків — орієнтовні, від початку траси.
+      const made = async () => (config().generated ? (await generatedPosts(ref)).find((p) => Math.abs(p.km - km) <= 0.5) : null);
+      const found = (post) => done(post, tt(post.guessed ? 'search.guessed' : 'search.generated', { km: post.km }), { post, source: 'generated' });
+      if (!posts.length) {
+        const guess = await made();
+        return guess ? found(guess) : () => show(tt('common.roadTitle', { ref }), tt('search.noPosts'));
+      }
+      const sorted = [...posts].sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km));
+      const nearest = sorted[0];
       const by = nearest.own ? 'search.byOwn' : nearest.shared ? 'search.byShared' : 'search.byOsm';
       if (Math.abs(nearest.km - km) < 0.05) return done(nearest, tt(by), { post: nearest, source: sourceOf(nearest) });
 
@@ -105,10 +109,8 @@ export function initSearch({ map, setSheet, result, section }) {
         if (point) return done(point, tt('search.between', { low: low.km, high: high.km }), { post: { km, lat: point.lat, lon: point.lon }, source: 'computed' });
       }
       // За крайніми відомими стовпчиками: беремо найближчий згенерований.
-      if (config().generated) {
-        const made = (await fillSection(posts, roadGraph(ref))).posts.find((p) => Math.abs(p.km - km) <= 0.5);
-        if (made) return done(made, tt('search.generated', { km: made.km }), { post: made, source: 'generated' });
-      }
+      const guess = await made();
+      if (guess) return found(guess);
       return () => {
         pin(nearest, t('common.post', { km: nearest.km }));
         map.setView([nearest.lat, nearest.lon], 12);

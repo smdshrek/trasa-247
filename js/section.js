@@ -1,10 +1,10 @@
 // Стовпчики траси на карті (відомі та розставлені між ними), стрічка траси
 // і запам'ятоване місце на карті.
-import { fillSection, haversine } from './geo.js';
+import { haversine } from './geo.js';
 import { config } from './shared.js';
 import { postsOnRoad } from './data.js';
 import { createRibbon } from './ui.js';
-import { roadGraph } from './estimate.js';
+import { fillRoad } from './estimate.js';
 import { t, tt, onLangChange } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,9 +45,9 @@ export function initSection(map, { addDetails }) {
       if (!recorded && Math.round(post.km) % step) continue;
       const label = document.createElement('span');
       label.textContent = post.km;
-      const kind = post.own ? 'own' : post.shared ? 'shared' : post.calculated ? 'calc' : 'known';
+      const kind = post.own ? 'own' : post.shared ? 'shared' : post.calculated ? (post.guessed ? 'guess' : 'calc') : 'known';
       L.marker([post.lat, post.lon], {
-        icon: L.divIcon({ html: label, className: `km km-${kind}`, iconSize: recorded ? [42, 30] : kind === 'calc' ? [28, 18] : [34, 22] }),
+        icon: L.divIcon({ html: label, className: `km km-${kind}`, iconSize: recorded ? [42, 30] : (kind === 'calc' || kind === 'guess') ? [28, 18] : [34, 22] }),
         // Записані лежать поверх згенерованих, щоб ті їх не закривали.
         zIndexOffset: recorded ? 1000 : 0,
         // Дотик крізь позначку дістається карті.
@@ -66,9 +66,8 @@ export function initSection(map, { addDetails }) {
     focus.clearLayers();
   }
 
-  // Стрічка й позначки траси, якщо на ній відомо досить стовпчиків.
+  // Стрічка й позначки траси: за відомими стовпчиками, а коли їх менше двох — орієнтовні.
   async function showRibbon(ref, km = null, here = false) {
-    if ((await postsOnRoad(ref)).length < 2) return hideSection();
     await showSection(ref).catch((error) => {
       hideSection();
       // Мовчазна порожня карта нічого не пояснює, тому кажемо, що сталося.
@@ -82,14 +81,14 @@ export function initSection(map, { addDetails }) {
   async function showSection(ref, { fit = false } = {}) {
     const id = ++sectionId;
     const known = await postsOnRoad(ref);
-    if (known.length < 2) {
+    // Власник може вимкнути згенеровані стовпчики: тоді лишаються тільки відомі.
+    const { posts, gaps, guessed } = config().generated ? await fillRoad(ref, known) : { posts: [], gaps: [], guessed: false };
+    if (known.length < 2 && !guessed) {
       if (id === sectionId) hideSection();
       return tt('section.markMore', { n: 2 - known.length, ref });
     }
-    // Власник може вимкнути згенеровані стовпчики: тоді лишаються тільки відомі.
-    const { posts, gaps } = !config().generated ? { posts: [], gaps: [] } : await fillSection(known, roadGraph(ref));
     if (id !== sectionId) return () => '';
-    current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
+    current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true, ...(guessed && { guessed }) })), ...known] };
     ribbon.render(ref, current.posts);
     if (fit) {
       // Якщо є власні позначки, показуємо ділянку між ними, а не всю трасу.
@@ -100,6 +99,8 @@ export function initSection(map, { addDetails }) {
     drawSection();
     rememberView();
     if (!config().generated) return tt('section.known', { n: known.length });
+    // Орієнтовна розмітка: числа порахували за довжиною дороги, тож вони можуть розходитися з дійсними.
+    if (guessed) return () => `${t('section.guessed', { n: posts.length })} ${t('section.markMore', { n: 2 - known.length, ref })}`;
     return () => {
       const list = gaps.slice(0, 3).map(([low, high]) => t('section.gapPair', { low, high })).join('; ');
       const missing = gaps.length ? ` ${t(gaps.length > 3 ? 'section.gapsMore' : 'section.gaps', { list })}` : '';

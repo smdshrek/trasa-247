@@ -8,6 +8,7 @@ const data = (posts, roads, date = '2026-01-01') => ({
   'roads-local.json': { date, roads: { 'О-01-01-01': [[1, 2]] } },
   'catalog.json': { date, names: { 'М-06': 'Київ – Чоп' } },
   'places.json': { date, roads: { 'М-06': [['Київ', 1]] } },
+  'guess.json': { date, roads: { 'М-06': [50.4, 30.3, 800] } },
 });
 
 test('невеликі зміни проходять, а обрізані дані ні', () => {

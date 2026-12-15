@@ -79,7 +79,7 @@ export function initSheet(grip, onResize) {
 }
 
 const ROW = 44;
-const RANK = { calc: 0, known: 1, shared: 2, own: 3 };
+const RANK = { guess: -1, calc: 0, known: 1, shared: 2, own: 3 };
 
 // Стрічка траси: стовпчики по порядку. onFocus викликається, коли людина гортає чи торкається.
 export function createRibbon({ section, title, count, progress, list }, onFocus) {
@@ -120,7 +120,7 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
     render(ref, posts) {
       const byKm = new Map();
       for (const post of posts) {
-        const kind = post.own ? 'own' : post.shared ? 'shared' : post.calculated ? 'calc' : 'known';
+        const kind = post.own ? 'own' : post.shared ? 'shared' : post.calculated ? (post.guessed ? 'guess' : 'calc') : 'known';
         const had = byKm.get(post.km);
         if (!had || RANK[kind] > RANK[had.kind]) byKm.set(post.km, { ...post, kind });
       }

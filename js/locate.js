@@ -46,7 +46,7 @@ export function initLocate({ map, setSheet, result, section }) {
         const km = found.km.toFixed(1);
         const alt = found.alternative?.toFixed(1) ?? null;
         if (found.sure) {
-          const nearest = found.post.calculated ? 'locate.nearestGenerated' : 'locate.nearestKnown';
+          const nearest = found.post.guessed ? 'locate.nearestGuessed' : found.post.calculated ? 'locate.nearestGenerated' : 'locate.nearestKnown';
           show(tt('locate.aboutTitle', { ref, km }), tt(nearest, { km: found.post.km, distance }), position);
         } else {
           const title = alt === null ? tt('common.roadKm', { ref, km }) : tt('locate.orTitle', { ref, km, alt });

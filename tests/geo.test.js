@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom, checkKm, locateWith } from '../js/geo.js';
+import { buildGraph, locate, pointBetween, haversine, simplify, closestOnRoad, fillSection, nextPost, distancesFrom, checkKm, locateWith, guessSection } from '../js/geo.js';
 import { normalizeRef, roadRef, toPost, packLine, unpackLine } from '../js/data.js';
 import { searchRoads } from '../js/data.js';
 import { readSaved, addSaved, removeSaved, verdict } from '../js/field.js';
@@ -201,4 +201,45 @@ test('напрямок відліку беремо зі згенерованих
   assert.equal(found.sure, true);
   near(found.km, 12.5, 0.05);
   assert.equal(locateWith(graph, at(2500), [post(1000, 11)]).sure, false);
+});
+
+// Пряма дорога вздовж паралелі завдовжки близько 100 км: градус довготи на 50° ≈ 71,47 км.
+const PER_KM = 1 / 71.47;
+const straight = Array.from({ length: 141 }, (_, i) => ({ lat: 50, lon: 30 + i * 0.01 }));
+
+test('орієнтовні стовпчики лічаться від початку траси', () => {
+  const graph = buildGraph([straight]);
+  const posts = guessSection(graph, { lat: 50, lon: 30 });
+  const km = (n) => posts.find((p) => p.km === n);
+  assert.equal(posts[0].km, 0);
+  assert.ok(posts.length >= 100 && posts.length <= 101);
+  assert.ok(Math.abs(km(50).lon - (30 + 50 * PER_KM)) < 0.001);
+  // Початок із другого кінця дає стовпчики в зворотний бік.
+  const back = guessSection(graph, { lat: 50, lon: 31.4 });
+  assert.ok(Math.abs(back.find((p) => p.km === 10).lon - (31.4 - 10 * PER_KM)) < 0.001);
+});
+
+test('один відомий стовпчик задає напрямок і зсув орієнтовних', () => {
+  const graph = buildGraph([straight]);
+  // Початок указали зі східного кінця, а відомий стовпчик 20 стоїть за 20 км від західного.
+  const anchor = { lat: 50, lon: 30 + 20 * PER_KM, km: 20 };
+  const posts = guessSection(graph, { lat: 50, lon: 31.4 }, anchor);
+  assert.ok(Math.abs(posts.find((p) => p.km === 70).lon - (30 + 70 * PER_KM)) < 0.001);
+  assert.ok(!posts.some((p) => p.km === 20), 'на місці відомого стовпчика орієнтовного немає');
+  // Відомий стовпчик може зсунути відлік: тут перший кілометр дороги — це 5-й.
+  const shifted = guessSection(graph, { lat: 50, lon: 30 }, { lat: 50, lon: 30 + 20 * PER_KM, km: 25 });
+  assert.equal(shifted[0].km, 5);
+  assert.ok(Math.abs(shifted.find((p) => p.km === 30).lon - (30 + 25 * PER_KM)) < 0.001);
+});
+
+test('на розірваній дорозі розмітка лягає на частину з відомим стовпчиком', () => {
+  // Дві частини дороги з розривом у 2 км, початок указано на першій, а відомий стовпчик на другій.
+  const graph = buildGraph([straight.slice(0, 30), straight.slice(60)]);
+  const posts = guessSection(graph, { lat: 50, lon: 30 }, { lat: 50, lon: 30.9, km: 200 });
+  assert.ok(posts.length > 30);
+  assert.ok(posts.some((p) => p.km === 190) && !posts.some((p) => p.km === 200));
+});
+
+test('без дороги орієнтовних стовпчиків немає', () => {
+  assert.deepEqual(guessSection(buildGraph([])), []);
 });

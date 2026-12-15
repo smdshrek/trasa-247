@@ -3,7 +3,8 @@
 // Запуск (після оновлення даних): node scripts/build-pages.mjs
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { kmHash, roadHash } from '../js/data.js';
+import { kmHash, roadHash, unpackLine } from '../js/data.js';
+import { buildGraph, haversine, locate } from '../js/geo.js';
 
 const root = new URL('../', import.meta.url);
 const SITE = 'https://trasa247.online';
@@ -13,6 +14,22 @@ const CATEGORIES = {
   Р: ['Регіональні траси (Р)', 'Автомобільна дорога регіонального значення'],
   Т: ['Територіальні траси (Т)', 'Автомобільна дорога територіального значення'],
 };
+
+// Кілометр пункту називаємо лише поруч із відомим стовпчиком: перевірка на самих стовпчиках
+// показала, що до 10 км від нього похибка в 9 випадках з 10 не більша за 0,4 км.
+const NEAR_POST = 10000;
+
+export function withKm(places, lines, posts) {
+  if (posts.length < 2) return places.map(([name, town]) => ({ name, town }));
+  const graph = buildGraph(lines.map(unpackLine));
+  return places.map(([name, town, lat, lon]) => {
+    // Беремо стовпчики не далі 30 км, як і застосунок; без стовпчика поруч не рахуємо взагалі.
+    const near = lat ? posts.map((p) => ({ p, meters: haversine(p, { lat, lon }) })).filter((n) => n.meters <= 30000) : [];
+    const found = near.some((n) => n.meters <= NEAR_POST) && locate(graph, { lat, lon }, near.map((n) => n.p));
+    const km = found?.sure && found.meters <= NEAR_POST && found.km >= 0 ? Math.round(found.km) : null;
+    return { name, town, km };
+  });
+}
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const byRef = (a, b) => a.localeCompare(b, 'uk', { numeric: true });
@@ -58,12 +75,16 @@ ${kms.map((km) => `      <li><a href="${link(km)}">${String(km).replace('.', ','
     </ul>`
     : `    <h2>Відомих стовпчиків ще немає</h2>
     <p>Якщо ви їдете цією трасою, позначте стовпчик у застосунку: кнопка «Біля стовпчика».</p>`;
+  const bold = ({ name, town }) => (town ? `<strong>${escape(name)}</strong>` : escape(name));
+  const placeItem = (p) => (p.km == null
+    ? `      <li>${bold(p)}</li>`
+    : `      <li><a href="${link(p.km)}">${bold(p)} ≈ ${p.km} км</a></li>`);
   const along = places.length
     ? `
     <h2>Населені пункти вздовж траси: ${places.length}</h2>
-    <p>У порядку вздовж дороги, міста й селища виділені.</p>
+    <p>У порядку вздовж дороги, міста й селища виділені.${places.some((p) => p.km != null) ? ' Кілометр приблизний: торкніться, щоб побачити місце на карті.' : ''}</p>
     <ul class="places">
-${places.map(([place, town]) => `      <li>${town ? `<strong>${escape(place)}</strong>` : escape(place)}</li>`).join('\n')}
+${places.map(placeItem).join('\n')}
     </ul>`
     : '';
   const related = branches.length
@@ -103,7 +124,11 @@ ${groups}`,
 }
 
 // Усі сторінки як «шлях → вміст», щоб тест міг звірити їх із файлами на диску.
-export async function buildPages() {
+// Кілометри рахуються помітний час, тому в межах одного запуску будуємо один раз.
+let built;
+export const buildPages = () => (built ??= render());
+
+async function render() {
   const read = async (name) => JSON.parse(await readFile(new URL(`data/${name}`, root), 'utf8'));
   const [{ roads }, { names }, { posts }, { roads: places }] = await Promise.all(['roads.json', 'catalog.json', 'posts.json', 'places.json'].map(read));
   const list = Object.keys(roads)
@@ -112,7 +137,7 @@ export async function buildPages() {
     .map((ref) => ({
       ref,
       name: names[ref] ?? '',
-      places: places[ref] ?? [],
+      places: withKm(places[ref] ?? [], roads[ref], posts.filter((p) => p.ref === ref)),
       kms: [...new Set(posts.filter((p) => p.ref === ref).map((p) => Math.round(p.km * 10) / 10))].sort((a, b) => a - b),
     }));
   const pages = new Map(list.map((road) => [

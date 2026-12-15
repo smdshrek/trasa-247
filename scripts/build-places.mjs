@@ -37,7 +37,12 @@ function parts(graph) {
   return found;
 }
 
-// Пункти біля дороги по порядку вздовж неї: [[назва, 1 для міста чи селища, інакше 0], ...].
+// Біля пунктів, не далі цього від дороги, запам'ятовуємо точку траси: за нею рахують кілометр.
+const BESIDE = 3000;
+const five = (v) => Math.round(v * 1e5) / 1e5;
+
+// Пункти біля дороги по порядку вздовж неї: [[назва, 1 для міста чи селища, інакше 0, широта, довгота], ...].
+// Широти й довготи немає в пунктів, які траса оминає далеко.
 // Напрямок беремо з кілометрів на стовпчиках, а без них: від першого пункту в назві траси.
 export function settlementsAlong(lines, places, posts = [], first = '') {
   const graph = buildGraph(lines);
@@ -90,7 +95,12 @@ export function settlementsAlong(lines, places, posts = [], first = '') {
       .filter((n) => part.dist.has(n.s.a))
       .map((n) => ({ n, d: part.dist.get(n.s.a) + n.t * (part.dist.get(n.s.b) - part.dist.get(n.s.a)) }))
       .sort((a, b) => (part.back ? b.d - a.d : a.d - b.d))
-      .map(({ n }) => [n.place.name, n.place.kind === 'village' ? 0 : 1]));
+      .map(({ n }) => {
+        const item = [n.place.name, n.place.kind === 'village' ? 0 : 1];
+        const a = at(n.s.a), b = at(n.s.b);
+        if (n.meters <= BESIDE) item.push(five(a.lat + n.t * (b.lat - a.lat)), five(a.lon + n.t * (b.lon - a.lon)));
+        return item;
+      }));
   return ordered.filter(([name], i) => !i || name !== ordered[i - 1][0]);
 }
 

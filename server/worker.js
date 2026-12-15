@@ -22,7 +22,13 @@ const REPORT_KINDS = ['missing', 'number', 'place'];
 const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500 };
+// photo і photos: нові фото з адреси та від усіх разом; view: перегляди фото з адреси.
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100 };
+// Фото стовпчика лише як доказ числа: клієнт зменшує його до JPEG близько 200 КБ.
+const PHOTO_BYTES = 400 * 1024;
+const PHOTO_BASE64 = Math.ceil(PHOTO_BYTES / 3) * 4;
+const POST_BODY = 600 * 1024; // тіло POST /posts із фото в base64; решта запитів до 20 тисяч символів
+const DATA_URL = 'data:image/jpeg;base64,';
 const PASSWORD_ROUNDS = 600000; // PBKDF2-SHA256; Cloudflare Workers стільки не дають, потрібен власний сервер
 const SESSION_SECONDS = { app: 180 * 86400, admin: 7 * 86400 };
 const LOGIN_SECONDS = 600; // стільки є на сторінку Google
@@ -288,17 +294,67 @@ async function auth(request, url, env) {
   return json({ email: user.email, status, approved: many('approved'), rejected: many('rejected'), pending: many('pending') }, 200, cors);
 }
 
+// Таблицю photos створює schema.sql під час запуску. Якщо її все ж немає (стара база,
+// інша обгортка), фото тихо вимикаються, а решта працює як раніше.
+const photosReady = async (env) => !!(await env.DB.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'photos'").first().catch(() => null));
+
+// undefined: фото немає; null: зіпсоване; інакше байти JPEG. Заголовкам не віримо, зображення не розбираємо.
+function readPhotoField(value) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return null;
+  const text = value.startsWith(DATA_URL) ? value.slice(DATA_URL.length) : value;
+  if (!text || text.length > PHOTO_BASE64 || text.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
+  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  // Перші байти JPEG: FF D8 FF.
+  if (bytes.length > PHOTO_BYTES || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
+  return bytes;
+}
+
+// Лише сам файл: без імені, часу й інших відомостей. Сторінкою його не відкрити.
+const jpeg = (data, cache) => new Response(data, {
+  headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'cache-control': cache, 'content-security-policy': "default-src 'none'" },
+});
+
+// Фото бачать усі лише для схваленого стовпчика.
+async function readPhoto(url, env) {
+  const id = url.searchParams.get('id') ?? '';
+  const missing = json({ error: 'Немає такого фото.' }, 404);
+  if (!/^[1-9]\d{0,11}$/.test(id) || !(await photosReady(env))) return missing;
+  const row = await env.DB.prepare("SELECT f.data FROM photos f JOIN posts p ON p.id = f.post_id WHERE f.post_id = ?1 AND p.status = 'approved'").bind(Number(id)).first();
+  // private: проміжні кеші не тримають фото, якщо стовпчик потім приберуть.
+  return row ? jpeg(row.data, 'private, max-age=86400') : missing;
+}
+
+// Фото відхилених і зниклих стовпчиків більше не потрібні.
+async function dropPhotos(env) {
+  if (await photosReady(env)) await env.DB.prepare("DELETE FROM photos WHERE post_id NOT IN (SELECT id FROM posts WHERE status IN ('pending', 'approved'))").run();
+}
+
+// Позначка photo для списків адміна.
+async function markPhotos(env, posts) {
+  if (!posts.length || !(await photosReady(env))) return posts;
+  const { results } = await env.DB.prepare('SELECT post_id FROM photos WHERE post_id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(posts.map((p) => p.id))).all();
+  const has = new Set(results.map((row) => row.post_id));
+  for (const post of posts) if (has.has(post.id)) post.photo = true;
+  return posts;
+}
+
+// Номер фото (photo) лише в тих стовпчиків, що його мають: решта відповіді не змінюється.
+const postColumns = async (env) => `ref, km, lat, lon${(await photosReady(env)) ? ', (SELECT f.post_id FROM photos f WHERE f.post_id = posts.id) AS photo' : ''}`;
+const tidy = (posts) => posts.map(({ photo, ...post }) => (photo ? { ...post, photo } : post));
+
 async function readPosts(url, env) {
   const ref = url.searchParams.get('ref');
   if (ref !== null && !REF.test(ref)) return { error: 'Незрозумілий номер траси.' };
   const km = number(url.searchParams.get('km'), 0, 2000);
+  const columns = await postColumns(env);
   if (ref && km !== null) {
     // Округлюємо, щоб запитом не можна було вирізати вужчі шматки.
     const middle = Math.round(km);
     const { results } = await env.DB.prepare(
-      "SELECT ref, km, lat, lon FROM posts WHERE status = 'approved' AND ref = ?1 AND km BETWEEN ?2 AND ?3 ORDER BY abs(km - ?4) LIMIT ?5",
+      `SELECT ${columns} FROM posts WHERE status = 'approved' AND ref = ?1 AND km BETWEEN ?2 AND ?3 ORDER BY abs(km - ?4) LIMIT ?5`,
     ).bind(ref, middle - NEAR_KM, middle + NEAR_KM, middle, LIMIT_KM).all();
-    return { posts: results };
+    return { posts: tidy(results) };
   }
   const lat = number(url.searchParams.get('lat'), 44, 53);
   const lon = number(url.searchParams.get('lon'), 22, 41);
@@ -310,10 +366,10 @@ async function readPosts(url, env) {
   const box = [center.lat - dLat, center.lat + dLat, center.lon - dLon, center.lon + dLon];
   // Найближчі першими вже в запиті, щоб обмеження не відрізало випадкові.
   const squeeze = Math.cos((center.lat * Math.PI) / 180) ** 2;
-  const query = `SELECT ref, km, lat, lon FROM posts WHERE status = 'approved' AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4${ref ? ' AND ref = ?8' : ''}
+  const query = `SELECT ${columns} FROM posts WHERE status = 'approved' AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4${ref ? ' AND ref = ?8' : ''}
     ORDER BY (lat - ?5) * (lat - ?5) + (lon - ?6) * (lon - ?6) * ?7 LIMIT ${LIMIT}`;
   const { results } = await env.DB.prepare(query).bind(...box, center.lat, center.lon, squeeze, ...(ref ? [ref] : [])).all();
-  return { posts: results.filter((post) => meters(center, post) <= radius) };
+  return { posts: tidy(results.filter((post) => meters(center, post) <= radius)) };
 }
 
 async function addPost(body, env, from) {
@@ -324,6 +380,10 @@ async function addPost(body, env, from) {
   if (typeof ref !== 'string' || !REF.test(ref) || km === null || lat === null || lon === null) {
     return json({ error: 'Перевірте трасу, кілометр і місце.' }, 400);
   }
+  // Фото перевіряємо до запису: зіпсоване не записує нічого, і клієнт може надіслати стовпчик без нього.
+  const photo = readPhotoField(body.photo);
+  if (photo === null) return json({ error: 'Фото має бути JPEG до 400 КБ.', badPhoto: true }, 400);
+  const told = photo ? (state) => ({ photo: state }) : () => ({});
   // Застарілий ключ сеансу не заважає надіслати: стовпчик піде як від гостя.
   const user = body.token ? await session(body.token, env, 'app') : null;
   const out = body.token && !user ? { signedOut: true } : {};
@@ -341,7 +401,8 @@ async function addPost(body, env, from) {
     // Довірений, стоячи біля стовпчика, підтверджує те, що чекало в черзі.
     const waiting = same.find((post) => post.status === 'pending');
     if (trusted && !elsewhere && waiting) await env.DB.prepare("UPDATE posts SET status = 'approved', auto = 1, approved_by = ?2 WHERE id = ?1").bind(waiting.id, user.id).run();
-    return json({ ok: true, known: true, ...out });
+    // До чужого стовпчика фото не додається: інакше будь-хто міг би підмінити доказ.
+    return json({ ok: true, known: true, ...out, ...told('known') });
   }
   if ((await count(env, `${today()}:total`)) > DAY_LIMITS.total) return json({ error: 'На сьогодні нових стовпчиків досить, спробуйте завтра.' }, 429);
   const approved = trusted && !elsewhere;
@@ -349,9 +410,19 @@ async function addPost(body, env, from) {
     const waiting = await env.DB.prepare("SELECT count(*) AS n FROM posts WHERE status = 'pending'").first();
     if (waiting.n >= PENDING_LIMIT) return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
   }
-  await env.DB.prepare('INSERT INTO posts (ref, km, lat, lon, status, sender, user_id, auto, approved_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
-    .bind(ref, km, lat, lon, approved ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null, approved ? 1 : 0, approved ? user.id : null).run();
-  return json({ ok: true, ...out });
+  // Понад межу фото стовпчик однаково записується, лише без фото. Спершу межа адреси, потім спільна.
+  let saved = 'saved';
+  if (photo && !(await photosReady(env))) saved = 'off';
+  else if (photo && ((await count(env, `${today()}:photo:${from}`)) > DAY_LIMITS.photo || (await count(env, `${today()}:photos`)) > DAY_LIMITS.photos)) saved = 'limit';
+  const { id } = await env.DB.prepare('INSERT INTO posts (ref, km, lat, lon, status, sender, user_id, auto, approved_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id')
+    .bind(ref, km, lat, lon, approved ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null, approved ? 1 : 0, approved ? user.id : null).first();
+  if (photo && saved === 'saved') {
+    await env.DB.prepare('INSERT INTO photos (post_id, data) VALUES (?1, ?2)').bind(id, photo).run().catch((error) => {
+      console.error('Фото не записалося:', error.message);
+      saved = 'off';
+    });
+  }
+  return json({ ok: true, ...out, ...told(saved) });
 }
 
 // Скарга на стовпчик. Нічого не міняє сама: лише потрапляє до власника.
@@ -394,6 +465,7 @@ async function closeReport(env, id, remove) {
   if (remove) {
     const post = await reported(env, report);
     if (post) await env.DB.prepare("UPDATE posts SET status = 'rejected', auto = 0 WHERE id = ?1").bind(post).run();
+    await dropPhotos(env);
   }
   await env.DB.prepare('DELETE FROM reports WHERE ref = ?1 AND km = ?2 AND lat = ?3 AND lon = ?4 AND (?5 IS NULL OR kind = ?5)')
     .bind(report.ref, report.km, report.lat, report.lon, remove ? null : report.kind).run();
@@ -422,10 +494,10 @@ async function showGenerated(env) {
   return row?.value !== '0';
 }
 
-async function readBody(request) {
-  if (Number(request.headers.get('content-length')) > 20000) return null;
+async function readBody(request, max = 20000) {
+  if (Number(request.headers.get('content-length')) > max) return null;
   const text = await request.text();
-  if (text.length > 20000) return null;
+  if (text.length > max) return null;
   try {
     return JSON.parse(text);
   } catch {
@@ -480,6 +552,7 @@ async function admin(request, url, env) {
   }
   if (request.method === 'GET' && url.pathname === '/admin/pending') {
     const { results } = await env.DB.prepare(`${WITH_AUTHOR} WHERE p.status = 'pending' ORDER BY p.ref, p.km LIMIT 500`).all();
+    await markPhotos(env, results);
     // Той самий кілометр, що вже схвалений в іншому місці: привід придивитися.
     const { results: twins } = await env.DB.prepare(
       "SELECT p.id, a.lat, a.lon FROM posts p JOIN posts a ON a.ref = p.ref AND a.km = p.km AND a.status = 'approved' WHERE p.status = 'pending' LIMIT 2000",
@@ -489,6 +562,12 @@ async function admin(request, url, env) {
       if (away.length) post.twin = Math.round(Math.min(...away));
     }
     return json({ posts: results });
+  }
+  // Фото стовпчика будь-якого статусу, щоб вирішити, чи правильне число.
+  if (request.method === 'GET' && url.pathname === '/admin/photo') {
+    const id = url.searchParams.get('id') ?? '';
+    const row = /^[1-9]\d{0,11}$/.test(id) && (await photosReady(env)) ? await env.DB.prepare('SELECT data FROM photos WHERE post_id = ?1').bind(Number(id)).first() : null;
+    return row ? jpeg(row.data, 'no-store') : json({ error: 'Немає такого фото.' }, 404);
   }
   if (request.method === 'GET' && url.pathname === '/admin/stats') return json(await stats(env));
   if (request.method === 'GET' && url.pathname === '/admin/visitors') return json({ visitors: await listVisitors(env) });
@@ -519,7 +598,7 @@ async function admin(request, url, env) {
   // Схвалені без власника (від довірених): для вибіркової перевірки.
   if (request.method === 'GET' && url.pathname === '/admin/auto') {
     const { results } = await env.DB.prepare(`${WITH_AUTHOR} WHERE p.status = 'approved' AND p.auto = 1 ORDER BY p.id DESC LIMIT 100`).all();
-    return json({ posts: results });
+    return json({ posts: await markPhotos(env, results) });
   }
   if (request.method === 'GET' && url.pathname === '/admin/users') {
     const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.status,
@@ -532,7 +611,10 @@ async function admin(request, url, env) {
     if (!Number.isInteger(id) || !['normal', 'trusted', 'blocked'].includes(to)) return json({ error: 'Невірний статус.' }, 400);
     await env.DB.prepare('UPDATE users SET status = ?1 WHERE id = ?2').bind(to, id).run();
     // Блокування відхиляє й те, що ще чекає в черзі.
-    if (to === 'blocked') await env.DB.prepare("UPDATE posts SET status = 'rejected' WHERE user_id = ?1 AND status = 'pending'").bind(id).run();
+    if (to === 'blocked') {
+      await env.DB.prepare("UPDATE posts SET status = 'rejected' WHERE user_id = ?1 AND status = 'pending'").bind(id).run();
+      await dropPhotos(env);
+    }
     return json({ ok: true });
   }
   if (url.pathname === '/admin/settings') {
@@ -545,8 +627,9 @@ async function admin(request, url, env) {
   }
   if (request.method === 'GET' && url.pathname === '/admin/approved') {
     const { results } = await env.DB.prepare("SELECT id, ref, km, lat, lon FROM posts WHERE status = 'approved' AND ref = ?1 ORDER BY km LIMIT 500").bind(url.searchParams.get('ref') ?? '').all();
-    return json({ posts: results });
+    return json({ posts: await markPhotos(env, results) });
   }
+  // Фото в копію не входять: вони є в щоденних копіях самої бази, а JSON із ними був би величезним.
   if (request.method === 'GET' && url.pathname === '/admin/export') {
     const { results } = await env.DB.prepare('SELECT id, ref, km, lat, lon, status FROM posts ORDER BY ref, km').all();
     return json({ posts: results });
@@ -557,6 +640,8 @@ async function admin(request, url, env) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(Number.isInteger)) return json({ error: 'Нічого не вибрано.' }, 400);
     // Одним запитом: на безкоштовному тарифі кількість запитів за виклик обмежена.
     await env.DB.prepare('UPDATE posts SET status = ?1, auto = 0 WHERE id IN (SELECT value FROM json_each(?2))').bind(status, JSON.stringify(ids)).run();
+    // Разом із відхиленим стовпчиком зникає і його фото.
+    if (status === 'rejected') await dropPhotos(env);
     return json({ ok: true, count: ids.length });
   }
   return json({ error: 'Немає такої сторінки.' }, 404);
@@ -564,6 +649,7 @@ async function admin(request, url, env) {
 
 export default {
   limits: DAY_LIMITS,
+  postBody: POST_BODY,
   network,
   hashPassword,
   isAdmin,
@@ -581,7 +667,8 @@ export default {
       }
       const report = url.pathname === '/reports';
       const feedback = url.pathname === '/feedback';
-      if (url.pathname !== '/posts' && !report && !feedback) return json({ error: 'Немає такої сторінки.' }, 404);
+      const photo = url.pathname === '/posts/photo';
+      if (url.pathname !== '/posts' && !report && !feedback && !photo) return json({ error: 'Немає такої сторінки.' }, 404);
 
       // Браузер завжди повідомляє, з якого сайту запит. Це не захист від програм, а бар’єр від чужих сайтів.
       const origin = request.headers.get('origin');
@@ -591,19 +678,25 @@ export default {
         return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
       }
       if (request.method !== 'POST' && (report || feedback || request.method !== 'GET')) return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      const kind = report ? 'report' : feedback ? 'feedback' : request.method === 'GET' ? 'read' : 'write';
+      if (photo && request.method !== 'GET') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
+      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : request.method === 'GET' ? 'read' : 'write';
       if (!(await allow(request, env, kind))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
 
       let response;
-      if (feedback) {
+      if (photo) {
+        response = await readPhoto(url, env);
+      } else if (feedback) {
         response = await addFeedback(await readBody(request), env, await sender(request, env));
       } else if (report) {
         response = await addReport(await readBody(request), env, await sender(request, env));
       } else if (kind === 'read') {
         const { posts, error } = await readPosts(url, env);
         response = error ? json({ error }, 400) : json({ posts });
+      } else if (Number(request.headers.get('content-length')) > POST_BODY) {
+        // Найчастіше це завелике фото: стовпчик можна надіслати знову без нього.
+        response = json({ error: 'Фото має бути JPEG до 400 КБ.', badPhoto: true }, 413);
       } else {
-        response = await addPost(await readBody(request), env, await sender(request, env));
+        response = await addPost(await readBody(request, POST_BODY), env, await sender(request, env));
         // Вчорашні лічильники більше не потрібні.
         await env.DB.prepare('DELETE FROM hits WHERE key < ?1').bind(today()).run();
       }

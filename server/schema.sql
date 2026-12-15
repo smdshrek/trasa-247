@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS feedback (
   UNIQUE (text, contact, sender)
 );
 
+-- Фото стовпчика як доказ числа: один JPEG на стовпчик, без часу й інших відомостей.
+-- Видно всім лише для схваленого; разом із відхиленим стовпчиком видаляється.
+CREATE TABLE IF NOT EXISTS photos (post_id INTEGER PRIMARY KEY, data BLOB NOT NULL);
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
 

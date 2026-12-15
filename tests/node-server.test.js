@@ -57,7 +57,9 @@ test('чужий сайт, завелике тіло й дивні запити 
   const db = openDb();
   const base = await start(t, db);
   assert.equal((await fetch(`${base}/config`, { headers: { origin: 'https://other.example' } })).status, 403);
-  assert.equal((await send(base, { method: 'POST', path: '/posts' }, 'x'.repeat(70 * 1024))).status, 413);
+  assert.equal((await send(base, { method: 'POST', path: '/reports' }, 'x'.repeat(70 * 1024))).status, 413);
+  // Стовпчик може нести фото, тож його межа більша, але теж є.
+  assert.equal((await send(base, { method: 'POST', path: '/posts' }, 'x'.repeat(800 * 1024))).status, 413);
   assert.ok((await send(base, { method: 'GET', path: '/posts', headers: { 'content-length': '2' } }, '{}')).status < 500);
   assert.equal((await send(base, { method: 'TRACE', path: '/posts' })).status, 400);
   assert.equal((await send(base, { method: 'GET', path: '//other.example/admin' })).status, 404);

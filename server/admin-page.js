@@ -51,6 +51,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 #signin { max-width: 360px; margin: 24px auto; }
 #signin form { display: grid; gap: 8px; }
 #status { min-height: 1.45em; margin: 0 0 8px; }
+button.shot { min-height: 0; padding: 0; border: 0; background: none; line-height: 0; }
+.shot img { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--line); cursor: zoom-in; }
+.shot.big { flex-basis: 100%; }
+.shot.big img { width: 100%; height: auto; max-height: 80vh; object-fit: contain; cursor: zoom-out; }
 `;
 
 const SCRIPT = `
@@ -255,7 +259,35 @@ const STATUSES = { normal: 'звичайний', trusted: 'довірений', 
 const KINDS = { missing: 'стовпчика немає', number: 'на стовпчику інше число', place: 'стоїть в іншому місці' };
 const SOURCES = { osm: 'з OpenStreetMap', shared: 'від користувачів', generated: 'згенерований', computed: 'обчислене місце' };
 let reload = () => {};
+// Фото стовпчика вантажиться, лише коли видно рядок: у черзі їх буває сотні.
+async function loadPhoto(img) {
+  try {
+    const response = await fetch('/admin/photo?id=' + img.dataset.id, { headers: { authorization: 'Bearer ' + key } });
+    if (!response.ok) throw new Error(response.status);
+    img.onload = () => URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(await response.blob());
+  } catch {
+    img.alt = 'Фото не завантажилося';
+  }
+}
+const photos = 'IntersectionObserver' in window ? new IntersectionObserver((seen) => {
+  for (const entry of seen) {
+    if (!entry.isIntersecting) continue;
+    photos.unobserve(entry.target);
+    loadPhoto(entry.target);
+  }
+}, { rootMargin: '300px' }) : null;
+function shot(entry) {
+  const img = el('img', { alt: 'Фото стовпчика ' + entry.ref + ', ' + entry.km + ' км' });
+  img.dataset.id = entry.id;
+  const node = el('button', { type: 'button', className: 'shot', title: 'Збільшити чи зменшити фото' }, img);
+  node.addEventListener('click', () => node.classList.toggle('big'));
+  if (photos) photos.observe(img);
+  else loadPhoto(img);
+  return node;
+}
 function renderPosts(posts) {
+  photos?.disconnect();
   $('posts').replaceChildren(...(posts.length ? posts.map((entry) => {
     const box = el('input', { type: 'checkbox', value: entry.id });
     box.dataset.sender = entry.sender || '';
@@ -263,7 +295,8 @@ function renderPosts(posts) {
     if (entry.email) text += ', ' + entry.email + (entry.rejected ? ' (відхилено раніше: ' + entry.rejected + ')' : '');
     if (entry.approver && entry.approver !== entry.email) text += ', підтвердив ' + entry.approver;
     if (entry.twin !== undefined) text += ' (увага: такий кілометр уже є за ' + entry.twin + ' м)';
-    const item = el('li', {}, box, el('span', { className: 'grow' }, text), link(entry));
+    if (!entry.photo && reload === showQueue) text += ', без фото';
+    const item = el('li', {}, box, entry.photo ? shot(entry) : null, el('span', { className: 'grow' }, text), link(entry));
     // Позначає все від того самого відправника за той день.
     if (entry.sender) item.append(button('від ' + entry.sender, () => {
       for (const other of $('posts').querySelectorAll('input')) if (other.dataset.sender === entry.sender) other.checked = true;
@@ -528,7 +561,7 @@ ${assets ? `<script nonce="${nonce}" src="${assets}leaflet.js"></script>` : ''}
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' ${site}; img-src data: ${site} https://tile.openstreetmap.org; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' ${site}; img-src data: ${site} https://tile.openstreetmap.org blob:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
     },

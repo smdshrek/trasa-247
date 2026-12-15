@@ -6,6 +6,7 @@ import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
+import { t, speed as kmh, decimal, rescueRef } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -85,13 +86,13 @@ export function initDrive(button, posts) {
     const post = shown && km > shown.km ? passedPost(shown.km, km) : null;
     if (post !== null) {
       navigator.vibrate?.(80);
-      voice.say(`Кілометр ${post}`);
+      voice.say(t('voice.km', { km: post }));
     }
     shown = { km, time: Date.now() };
     $('drive-km').classList.remove('empty');
-    roll($('drive-km'), tenths.toFixed(1).replace('.', ','));
+    roll($('drive-km'), decimal(tenths.toFixed(1)));
     const next = nextPost(km, 1);
-    $('drive-next').textContent = `До стовпчика ${next.post}: ${next.meters} м`;
+    $('drive-next').textContent = t('post.toNext', { post: next.post, m: next.meters });
     drawRoad(km * 1000, 1, 0.25);
   }
 
@@ -116,7 +117,7 @@ export function initDrive(button, posts) {
     if (refs.join() === listed) return;
     listed = refs.join();
     const label = document.createElement('span');
-    label.textContent = 'Також тут:';
+    label.textContent = t('drive.alsoHere');
     const buttons = refs.map((ref) => {
       const other = document.createElement('button');
       other.type = 'button';
@@ -136,7 +137,7 @@ export function initDrive(button, posts) {
     const now = Date.now();
     speed = Number.isFinite(reported) ? reported : fix ? haversine(fix, position) / Math.max(1, (now - fix.time) / 1000) : 0;
     fix = { ...position, time: now };
-    $('drive-speed').textContent = accuracy > 100 ? '' : `${Math.round(speed * 3.6)} км/год`;
+    $('drive-speed').textContent = accuracy > 100 ? '' : kmh(Math.round(speed * 3.6));
     // Перерахунок після вибору траси не робить старе місце свіжим.
     lastCoords = { latitude: lat, longitude: lon, accuracy, speed, time: time ?? now };
     here = { ...position, ref: null, km: null, time: lastCoords.time };
@@ -145,7 +146,7 @@ export function initDrive(button, posts) {
       spot = { ...point, ref: null };
       clear();
       showOthers([]);
-      return status(`Сигнал GPS слабкий: похибка близько ${Math.round(accuracy)} м.`);
+      return status(t('drive.weak', { m: Math.round(accuracy) }));
     }
     const refs = await roadsAt(position);
     // Вибір водія діє, доки ця траса поруч.
@@ -156,7 +157,7 @@ export function initDrive(button, posts) {
       spot = { ...point, ref: null };
       clear();
       track({ ...position, accuracy, mode: 'drive' });
-      return status('Поруч немає траси з відомим номером.');
+      return status(t('drive.noRoad'));
     }
     if (!area || area.ref !== ref || area.shared !== sharedCount() || haversine(area.center, position) > 10000) {
       const { ways, posts } = await surroundings(position, ref);
@@ -174,12 +175,12 @@ export function initDrive(button, posts) {
     track({ ...position, ref, km: found?.km ?? null, accuracy, mode: 'drive' });
     if (!found) {
       clear(ref);
-      return status('Поблизу немає відомих стовпчиків, тому кілометр невідомий.');
+      return status(t('drive.noPosts'));
     }
     here.km = Math.round(found.km * 10) / 10;
     $('drive-road').textContent = ref;
-    km(here.km.toFixed(1).replace('.', ','));
-    status(found.sure || found.alternative === null ? '' : `Напрямок відліку невідомий: можливо ${found.alternative.toFixed(1)}.`);
+    km(decimal(here.km.toFixed(1)));
+    status(found.sure || found.alternative === null ? '' : t('drive.direction', { alt: found.alternative.toFixed(1) }));
     showNext(ref, found.km, found.sure);
   }
 
@@ -189,13 +190,13 @@ export function initDrive(button, posts) {
       direction = 0;
       said = null;
       // Непевний кілометр уголос не кажемо: перепитати ні в кого.
-      if (sure) voice.say(`Траса ${spokenRef(ref)}, кілометр ${Math.floor(km)}`);
+      if (sure) voice.say(t('voice.road', { ref: spokenRef(ref), km: Math.floor(km) }));
     } else if (Math.abs(km - last.km) >= 0.03) {
       // Проїхали стовпчик: коротка вібрація, де телефон це вміє, і голос, якщо ввімкнений.
       const post = passedPost(last.km, km);
       if (post !== null && post !== said) {
         navigator.vibrate?.(80);
-        if (sure) voice.say(`Кілометр ${post}`);
+        if (sure) voice.say(t('voice.km', { km: post }));
         said = post;
       }
       direction = Math.sign(km - last.km);
@@ -203,8 +204,8 @@ export function initDrive(button, posts) {
     }
     const next = nextPost(km, direction);
     $('drive-next').textContent = direction
-      ? `До стовпчика ${next.post}: ${next.meters} м`
-      : `Між стовпчиками ${Math.floor(km)} і ${Math.floor(km) + 1}`;
+      ? t('post.toNext', { post: next.post, m: next.meters })
+      : t('drive.between', { low: Math.floor(km), high: Math.floor(km) + 1 });
     shown = { km, time: Date.now() };
     drawRoad(km * 1000, direction || 1);
   }
@@ -242,7 +243,7 @@ export function initDrive(button, posts) {
     said = null;
     showVoice();
     // Перша фраза з натиску кнопки: інакше iPhone не дасть говорити пізніше.
-    voice.say('Режим водіння');
+    voice.say(t('voice.drive'));
     $('drive-exit').focus();
   }
 
@@ -250,15 +251,15 @@ export function initDrive(button, posts) {
     open();
     demoStart = undefined; // відлік почнеться з першого кадру
     $('drive-road').textContent = 'М-06';
-    $('drive-speed').textContent = 'демонстрація, пришвидшено';
-    status('Це приклад, а не ваше місце.');
+    $('drive-speed').textContent = t('drive.demo');
+    status(t('drive.demoNote'));
     demoTick(performance.now());
   }
 
   function start() {
     open();
-    if (!navigator.geolocation) return status('Геолокація недоступна.');
-    status('Шукаю GPS…');
+    if (!navigator.geolocation) return status(t('drive.noGeo'));
+    status(t('drive.searching'));
     keepAwake();
     document.addEventListener('visibilitychange', onVisible);
     watch = navigator.geolocation.watchPosition(
@@ -266,12 +267,12 @@ export function initDrive(button, posts) {
         latest = coords;
         process();
       },
-      () => status('Немає доступу до геолокації.'),
+      () => status(t('drive.noAccess')),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 },
     );
     // Старий кілометр не повинен виглядати як теперішній.
     timer = setInterval(() => {
-      if (here && Date.now() - here.time > 15000) status('Немає нових даних GPS: кілометр міг змінитися.');
+      if (here && Date.now() - here.time > 15000) status(t('drive.stale'));
     }, 5000);
   }
 
@@ -304,21 +305,21 @@ export function initDrive(button, posts) {
   function resetMark() {
     if (marked) delete marked.confirmed;
     $('drive-mark-doubt').textContent = '';
-    $('drive-mark-save').textContent = 'Зберегти';
+    $('drive-mark-save').textContent = t('common.save');
   }
 
   // Місце беремо в мить натискання, а число людина підтверджує вже спокійно.
   function openMark() {
-    if (demoStart !== null) return note('У демонстрації стовпчики не записуються.');
+    if (demoStart !== null) return note(t('drive.demoMark'));
     // На місці телефон може рідко оновлювати координати, а під час руху стара точка вже хибна.
-    if (!spot || Date.now() - spot.time > (speed < 1 ? 30000 : 5000)) return note('Немає свіжого місця GPS. Спробуйте ще раз.');
-    if (spot.accuracy > 50) return note(`Сигнал GPS ще неточний: похибка близько ${Math.round(spot.accuracy)} м.`);
-    if (!spot.ref) return note('Тут не видно траси з відомим номером.');
+    if (!spot || Date.now() - spot.time > (speed < 1 ? 30000 : 5000)) return note(t('drive.noFix'));
+    if (spot.accuracy > 50) return note(t('drive.rough', { m: Math.round(spot.accuracy) }));
+    if (!spot.ref) return note(t('drive.markNoRoad'));
     note('');
     marked = { ...spot };
     const { ref, found } = marked;
     const guess = found?.sure ? String(Math.round(found.km)) : '';
-    $('drive-mark-title').textContent = `${ref}: яке число на стовпчику?`;
+    $('drive-mark-title').textContent = t('drive.markTitle', { ref });
     $('drive-mark-km').value = guess;
     $('drive-share-row').hidden = !sharing;
     $('drive-share').checked = localStorage.getItem('trasa247:share') === 'yes';
@@ -341,45 +342,47 @@ export function initDrive(button, posts) {
     const asked = marked;
     if (!asked) return;
     const km = parseFloat($('drive-mark-km').value.replace(',', '.'));
-    if (!(km >= 0 && km <= 2000)) return void ($('drive-mark-doubt').textContent = 'Вкажіть кілометр зі стовпчика, наприклад 120.');
+    if (!(km >= 0 && km <= 2000)) return void ($('drive-mark-doubt').textContent = t('drive.askKm'));
     const { position, accuracy, ref, found } = asked;
     try {
       const checked = await posts.check({ position, ref, km }, asked.confirmed === km);
       if (marked !== asked) return;
       if (checked.doubt) {
         asked.confirmed = km;
-        $('drive-mark-save').textContent = 'Все одно зберегти';
+        $('drive-mark-save').textContent = t('common.saveAnyway');
         return void ($('drive-mark-doubt').textContent = checked.doubt);
       }
       const shown = found && { ref, km: found.km, sure: found.sure, alternative: found.alternative ?? null };
       posts.keep({ ref, km, position: checked.spot, share: $('drive-share').checked, extra: { accuracy: Math.round(accuracy), gps: [position.lat, position.lon], shown } });
       area = null; // новий стовпчик одразу уточнює кілометр
       closeMark();
-      note(`Збережено: ${ref}, ${km} км`);
+      note(t('common.saved', { ref, km }));
     } catch {
-      $('drive-mark-doubt').textContent = 'Не вдалося зберегти. Перевірте, чи це не приватний режим браузера.';
+      $('drive-mark-doubt').textContent = t('drive.saveFailed');
     }
   }
 
   function sosText() {
-    if (demoStart !== null) return 'Це демонстрація. Тут буде ваша траса, кілометр і координати.';
-    if (!here) return 'Місце ще не визначене. Назвіть оператору найближчий населений пункт.';
-    const road = here.ref ? `Траса ${here.ref}${here.km === null ? '' : `, ${here.km.toFixed(1)} км`}. ` : '';
-    return `${road}Координати: ${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}. Карта: ${mapUrl(here)}`;
+    if (demoStart !== null) return t('sos.demo');
+    if (!here) return t('sos.unknown');
+    const place = { lat: here.lat.toFixed(5), lon: here.lon.toFixed(5), url: mapUrl(here) };
+    if (!here.ref) return t('sos.place', place);
+    const ref = rescueRef(here.ref);
+    return here.km === null ? t('sos.road', { ref, ...place }) : t('sos.roadKm', { ref, km: here.km.toFixed(1), ...place });
   }
 
   function showVoice() {
     $('drive-voice').hidden = !voice.supported;
     $('drive-voice').setAttribute('aria-pressed', String(voice.on));
-    $('drive-voice').textContent = voice.on ? 'Голос увімкнено' : 'Голос вимкнено';
+    $('drive-voice').textContent = t(voice.on ? 'drive.voiceOn' : 'drive.voiceOff');
   }
 
   button.addEventListener('click', start);
   $('drive-voice').addEventListener('click', () => {
     voice.toggle();
     showVoice();
-    voice.say('Голосові підказки увімкнено');
-    if (voice.on && voice.missing()) status('На цьому телефоні немає українського голосу.');
+    voice.say(t('voice.on'));
+    if (voice.on && voice.missing()) status(t('drive.noVoice'));
   });
   $('drive-exit').addEventListener('click', stop);
   $('drive-mark').addEventListener('click', openMark);
@@ -398,7 +401,7 @@ export function initDrive(button, posts) {
   $('drive-sos').addEventListener('click', () => {
     closeMark();
     $('sos-text').textContent = sosText();
-    $('sos-share').textContent = navigator.share ? 'Надіслати моє місце' : 'Скопіювати моє місце';
+    $('sos-share').textContent = t(navigator.share ? 'sos.send' : 'sos.copy');
     // У демонстрації нікуди не дзвонимо й нічого не надсилаємо.
     $('sos-call').hidden = $('sos-share').hidden = demoStart !== null;
     $('sos-card').hidden = false;
@@ -408,7 +411,7 @@ export function initDrive(button, posts) {
     const text = $('sos-text').textContent;
     if (navigator.share) return void (await navigator.share({ text }).catch(() => {}));
     await navigator.clipboard.writeText(text).then(
-      () => ($('sos-share').textContent = 'Скопійовано'),
+      () => ($('sos-share').textContent = t('common.copied')),
       () => {},
     );
   });

@@ -1,5 +1,6 @@
 // Стовпчики, які користувач записав у дорозі. Зберігаються лише на пристрої.
 import { haversine } from './geo.js';
+import { t } from './i18n.js';
 
 const KEY = 'trasa247:mine';
 const device = () => globalThis.localStorage;
@@ -33,14 +34,14 @@ export function removeSaved(time, store = device()) {
 
 // Як показ застосунку збігся з числом на стовпчику.
 export function verdict({ ref, km, shown, via }) {
-  if (via === 'map') return 'Позначено на карті.';
-  if (!shown) return 'Застосунок тут кілометра не називав.';
-  if (shown.ref !== ref) return `Застосунок визначив іншу трасу: ${shown.ref}.`;
+  if (via === 'map') return t('verdict.map');
+  if (!shown) return t('verdict.none');
+  if (shown.ref !== ref) return t('verdict.otherRoad', { ref: shown.ref });
   if (!shown.sure) {
-    const or = shown.alternative === null ? '' : ` або ${shown.alternative.toFixed(1)}`;
-    return `Застосунок вагався: ${shown.km.toFixed(1)}${or} км.`;
+    if (shown.alternative === null) return t('verdict.unsure', { km: shown.km.toFixed(1) });
+    return t('verdict.unsureOr', { km: shown.km.toFixed(1), alt: shown.alternative.toFixed(1) });
   }
-  return `Застосунок показував ${shown.km.toFixed(1)} км, різниця ${Math.abs(shown.km - km).toFixed(1)} км.`;
+  return t('verdict.shown', { km: shown.km.toFixed(1), diff: Math.abs(shown.km - km).toFixed(1) });
 }
 
 export const exportText = (list) => JSON.stringify({ exported: new Date().toISOString(), posts: list }, null, 1);

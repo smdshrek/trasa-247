@@ -2,6 +2,7 @@
 // Місце надсилаємо округленим: сервер бачить квадрат близько 10 км, а не точку.
 import { SHARED_API } from './config.js';
 import { photoFate } from './photo.js';
+import { t, serverText } from './i18n.js';
 
 export const sharing = !!SHARED_API;
 const SESSION = 'trasa247:session';
@@ -59,8 +60,9 @@ export const loadNear = ({ lat, lon }, ref) => load({ lat: cell(lat), lon: cell(
 export const loadKm = (ref, km) => load({ ref, km: String(Math.round(km)) });
 
 // Чому не вдалася остання спроба: щоб на телефоні було видно, а не лише «чекає».
-let failure = '';
-export const sendFailure = () => failure;
+// Зберігаємо ключ тексту, а не сам текст, щоб показувати поточною мовою.
+let failure = null;
+export const sendFailure = () => (failure ? t(failure.key, failure.params) : '');
 
 // outcome: 'sent' прийнято, 'refused' сервер не приймає такі дані, 'later' спробувати іншим разом.
 // photo (лише коли фото надсилали): доля фото, див. photoFate і PHOTO_NOTES у photo.js.
@@ -80,13 +82,13 @@ export async function sendPost({ ref, km, lat, lon }, photo = null) {
     if (photo && (data.badPhoto || response.status === 413)) {
       return { ...(await sendPost({ ref, km, lat, lon })), photo: 'bad' };
     }
-    failure = response.ok ? '' : `відповідь сервера ${response.status}`;
+    failure = response.ok ? null : { key: 'server.status', params: { status: response.status } };
     if (data.signedOut) store()?.removeItem(SESSION);
     if (response.ok) return { outcome: 'sent', photo: photo ? photoFate(data) : null };
     // 403 без позначки blocked означає помилку в налаштуваннях сервера: стовпчик ще зачекає.
     return { outcome: response.status === 400 || data.blocked ? 'refused' : 'later', photo: null };
   } catch (error) {
-    failure = `немає відповіді, ${error.name}`;
+    failure = { key: 'server.noAnswer', params: { name: error.name } };
     return { outcome: 'later', photo: null };
   }
 }
@@ -94,16 +96,16 @@ export async function sendPost({ ref, km, lat, lon }, photo = null) {
 // Фото стовпчика зі спільної бази. Сервер віддає його лише запиту з Origin, тобто через fetch.
 // { blob } або { problem }: пояснення для людини.
 export async function loadPhoto(id) {
-  if (!sharing || navigator.onLine === false) return { problem: 'Без інтернету фото не завантажити.' };
+  if (!sharing || navigator.onLine === false) return { problem: t('photo.offline') };
   try {
     const response = await fetch(`${SHARED_API}/posts/photo?id=${encodeURIComponent(id)}`, { mode: 'cors', signal: AbortSignal.timeout(20000) });
-    if (response.status === 429) return { problem: 'На сьогодні переглядів фото досить, спробуйте завтра.' };
-    if (response.status === 404) return { problem: 'Цього фото вже немає.' };
-    if (!response.ok) return { problem: 'Не вдалося завантажити фото, спробуйте пізніше.' };
+    if (response.status === 429) return { problem: t('photo.viewLimit') };
+    if (response.status === 404) return { problem: t('photo.gone') };
+    if (!response.ok) return { problem: t('photo.loadFailed') };
     const blob = await response.blob();
-    return blob.size ? { blob } : { problem: 'Не вдалося завантажити фото, спробуйте пізніше.' };
+    return blob.size ? { blob } : { problem: t('photo.loadFailed') };
   } catch {
-    return { problem: 'Не вдалося завантажити фото: перевірте зв’язок.' };
+    return { problem: t('photo.noConnection') };
   }
 }
 
@@ -167,7 +169,7 @@ async function ask(path, body) {
   const response = await fetch(`${SHARED_API}${path}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
   const data = await response.json();
   if (data.signedOut) store()?.removeItem(SESSION);
-  if (!response.ok) throw new Error(data.error ?? `відповідь сервера ${response.status}`);
+  if (!response.ok) throw new Error(serverText(data.error, response.status));
   return data;
 }
 
@@ -180,14 +182,17 @@ export async function signIn() {
   location.assign(`${SHARED_API}/auth/start?to=app&c=${challenge}`);
 }
 
-const REASONS = { cancelled: 'Вхід скасовано.', google: 'Google не підтвердив вхід, спробуйте ще раз.', busy: 'Забагато нових користувачів, спробуйте завтра.' };
+const REASONS = ['cancelled', 'google', 'busy'];
 
 // Повернення зі сторінки Google. null, якщо це звичайне відкриття; інакше порожній рядок або причина невдачі.
 export async function finishSignIn() {
   const back = new URLSearchParams(location.hash.slice(1));
   if (!sharing || (!back.has('signin') && !back.has('signin-error'))) return null;
   history.replaceState(null, '', location.pathname + location.search);
-  if (back.has('signin-error')) return REASONS[back.get('signin-error')] ?? 'Вхід не вдався.';
+  if (back.has('signin-error')) {
+    const reason = back.get('signin-error');
+    return t(REASONS.includes(reason) ? `signin.${reason}` : 'signin.failed');
+  }
   try {
     const { token } = await ask('/auth/redeem', { grant: back.get('signin'), verifier: store().getItem(VERIFIER) ?? '' });
     store().setItem(SESSION, token);

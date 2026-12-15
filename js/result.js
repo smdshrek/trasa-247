@@ -1,8 +1,10 @@
 // Відповідь у панелі: заголовок і пояснення, великий стовпчик, кнопки «Скопіювати»,
 // «Поділитися посиланням» і «Тут помилка», а також позначки відповіді на карті.
+// Заголовок і пояснення бувають функціями (tt з i18n.js): тоді після зміни мови вони перекладаються.
 import { sharing, sendReport, loadPhoto } from './shared.js';
 import { roadCatalog, kmHash, mapUrl } from './data.js';
 import { roll } from './ui.js';
+import { t, tt, text, put, onLangChange, rescueRef, rescueRefs } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,18 +15,42 @@ export const sourceOf = (post) => (post.own ? null : post.calculated ? 'generate
 export function initResult({ marks }) {
   let shareText = '';
   let requestId = 0;
+  // Що зараз показано: щоб після зміни мови показати те саме іншою мовою.
+  let shown = null;
+  let shownId = 0;
+  // Великий стовпчик над відповіддю: { ref, km, note } або null.
+  let post = null;
 
+  function render() {
+    const { title, details, point, more } = shown;
+    const heading = text(title);
+    $('result-title').textContent = heading;
+    $('result-details').textContent = [text(details), ...more.map(text)].filter(Boolean).join(' ');
+    put($('copy'), 'result.copy');
+    if (point) {
+      shareText = t('result.rescue', { title: rescueRefs(heading), lat: point.lat.toFixed(5), lon: point.lon.toFixed(5), url: mapUrl(point) });
+    }
+  }
+
+  // title, details: рядок або tt(…). Повертає номер показу для addDetails.
   function show(title, details = '', point = null) {
     $('result').hidden = false;
     $('post-card').hidden = true;
+    post = null;
     $('sheet-body').scrollTop = 0;
-    $('result-title').textContent = title;
-    $('result-details').textContent = details;
+    shown = { title, details, point, more: [] };
+    render();
     $('copy').hidden = !point;
-    $('copy').textContent = 'Скопіювати для рятувальників';
     offerReport();
     offerLink();
-    if (point) shareText = `${title}. Координати: ${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}. Карта: ${mapUrl(point)}`;
+    return ++shownId;
+  }
+
+  // Дописати до пояснення, якщо людина ще бачить ту саму відповідь.
+  function addDetails(extra, id = shownId) {
+    if (!shown || id !== shownId || $('result').hidden) return;
+    shown.more.push(extra);
+    render();
   }
 
   // «Поділитися посиланням»: відкриває в застосунку той самий кілометр траси.
@@ -33,15 +59,15 @@ export function initResult({ marks }) {
   function offerLink(ref, km) {
     linked = ref ? { ref, km: Math.round(km * 10) / 10, url: new URL(kmHash(ref, km), location.origin + location.pathname).href } : null;
     $('share-km').hidden = !linked;
-    $('share-km').textContent = 'Поділитися посиланням';
+    put($('share-km'), 'result.shareLink');
   }
 
   $('share-km').addEventListener('click', async () => {
     const { ref, km, url } = linked;
-    if (navigator.share) return void (await navigator.share({ text: `Траса ${ref}, ${km} км`, url }).catch(() => {}));
+    if (navigator.share) return void (await navigator.share({ text: t('common.roadKm', { ref: rescueRef(ref), km }), url }).catch(() => {}));
     try {
       await navigator.clipboard.writeText(url);
-      $('share-km').textContent = 'Посилання скопійовано';
+      put($('share-km'), 'result.linkCopied');
     } catch {
       $('result-details').textContent = url;
     }
@@ -55,12 +81,12 @@ export function initResult({ marks }) {
     offerPhoto(source === 'shared' ? post.photo : null);
     $('report').hidden = !reportable;
     $('report').disabled = false;
-    $('report').textContent = 'Тут помилка';
+    put($('report'), 'result.report');
     $('report-form').hidden = true;
   }
 
   $('report').addEventListener('click', () => {
-    $('report-title').textContent = `Що не так зі стовпчиком ${reportable.ref}, ${reportable.km} км? Надішлемо лише його місце, не ваше.`;
+    put($('report-title'), 'result.reportTitle', { ref: reportable.ref, km: reportable.km });
     $('report').hidden = true;
     $('report-form').hidden = false;
   });
@@ -73,16 +99,12 @@ export function initResult({ marks }) {
     $('report').hidden = false;
     if (!kind) return;
     $('report').disabled = true;
-    $('report').textContent = 'Надсилаю…';
+    put($('report'), 'common.sending');
     const result = await sendReport(post, kind);
     // Поки чекали, могли показати вже інший стовпчик.
     if (post !== reportable) return;
     $('report').disabled = result !== 'failed';
-    $('report').textContent = {
-      sent: 'Дякуємо, перевіримо',
-      limit: 'На сьогодні скарг досить',
-      failed: 'Не надіслано. Спробувати ще',
-    }[result];
+    put($('report'), { sent: 'result.reportSent', limit: 'result.reportLimit', failed: 'result.reportFailed' }[result]);
   });
 
   // «Показати фото» стовпчика зі спільної бази. Вантажимо лише за дотиком: це трафік у дорозі
@@ -96,7 +118,7 @@ export function initResult({ marks }) {
     photoUrl = null;
     $('photo-show').hidden = !photoId;
     $('photo-show').disabled = false;
-    $('photo-show').textContent = 'Показати фото';
+    put($('photo-show'), 'result.showPhoto');
     $('photo-note').hidden = true;
     $('photo-view').hidden = true;
     $('photo-view').removeAttribute('src');
@@ -105,13 +127,13 @@ export function initResult({ marks }) {
   $('photo-show').addEventListener('click', async () => {
     const id = photoId;
     $('photo-show').disabled = true;
-    $('photo-show').textContent = 'Завантажую фото…';
+    put($('photo-show'), 'result.loadingPhoto');
     const { blob, problem } = await loadPhoto(id);
     // Поки вантажилося, могли показати вже інший стовпчик.
     if (id !== photoId) return;
     if (problem) {
       $('photo-show').disabled = false;
-      $('photo-show').textContent = 'Спробувати ще';
+      put($('photo-show'), 'common.tryAgain');
       $('photo-note').textContent = problem;
       $('photo-note').hidden = false;
       return;
@@ -124,18 +146,20 @@ export function initResult({ marks }) {
   });
 
   // Великий стовпчик над повідомленням: траса, кілометр і скільки до наступного.
+  // note: рядок або tt(…).
   async function showPost(ref, km, note = '') {
+    post = { ref, km, note };
     const tenths = Math.round(km * 10);
     const whole = Math.floor(tenths / 10);
     const metres = (tenths % 10) * 100;
     $('post-card').hidden = false;
     $('post-road').textContent = ref;
     roll($('post-km'), String(whole));
-    $('post-metres').textContent = metres ? `+ ${metres} м` : 'км';
-    $('post-next').textContent = note || (metres ? `До стовпчика ${whole + 1}: ${1000 - metres} м` : '');
+    $('post-metres').textContent = metres ? t('post.metres', { m: metres }) : t('unit.kmShort');
+    $('post-next').textContent = text(note) || (metres ? t('post.toNext', { post: whole + 1, m: 1000 - metres }) : '');
     $('post-name').textContent = '';
     const road = (await roadCatalog().catch(() => [])).find((r) => r.ref === ref);
-    if ($('post-road').textContent === ref) $('post-name').textContent = road?.name ?? `Траса ${ref}`;
+    if (post?.ref === ref) $('post-name').textContent = road?.name ?? t('common.roadTitle', { ref });
   }
 
   function pin(point, label, main = false) {
@@ -159,7 +183,7 @@ export function initResult({ marks }) {
       const apply = await work();
       if (id === requestId) apply();
     } catch (error) {
-      if (id === requestId) show('Не вдалося', error.message);
+      if (id === requestId) show(tt('common.failed'), error.message);
     } finally {
       if (id === requestId) document.body.classList.remove('busy');
     }
@@ -168,11 +192,17 @@ export function initResult({ marks }) {
   $('copy').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(shareText);
-      $('copy').textContent = 'Скопійовано';
+      put($('copy'), 'common.copied');
     } catch {
       $('result-details').textContent = shareText;
     }
   });
 
-  return { show, offerLink, offerReport, showPost, pin, run };
+  // Інша мова: те саме, що на екрані, наново. Кнопки з put() перекладаються самі.
+  onLangChange(() => {
+    if (shown && !$('result').hidden) render();
+    if (post && !$('post-card').hidden) showPost(post.ref, post.km, post.note);
+  });
+
+  return { show, addDetails, offerLink, offerReport, showPost, pin, run };
 }

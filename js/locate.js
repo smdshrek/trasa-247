@@ -4,6 +4,7 @@ import { nearestPost } from './data.js';
 import { track } from './visit.js';
 import { estimate } from './estimate.js';
 import { sourceOf } from './result.js';
+import { t, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -14,7 +15,7 @@ export function initLocate({ map, setSheet, result, section }) {
 
   // gps: є лише коли position це справжнє місце людини, а не дотик по карті.
   function whereAmI(position, gps) {
-    show('Шукаю трасу…');
+    show(tt('locate.searching'));
     run(async () => {
       const { ref, found } = await estimate(position);
       if (gps) track({ ...position, ref, km: found?.km ?? null, accuracy: gps.accuracy, mode: 'locate' });
@@ -35,21 +36,23 @@ export function initLocate({ map, setSheet, result, section }) {
         if (section.current()?.ref !== ref) hideSection();
         setSheet('mid');
         map.setView([position.lat, position.lon], 14);
-        pin(position, 'Ви тут', true);
+        pin(position, t('common.you'), true);
         if (!found) {
-          show(`Траса ${ref}`, 'У радіусі 30 км немає відомих стовпчиків, тому кілометр невідомий.', position);
+          show(tt('common.roadTitle', { ref }), tt('locate.noPosts'), position);
           return;
         }
-        pin(found.post, `Стовпчик ${found.post.km} км`);
+        pin(found.post, t('common.post', { km: found.post.km }));
         const distance = (found.meters / 1000).toFixed(1);
+        const km = found.km.toFixed(1);
+        const alt = found.alternative?.toFixed(1) ?? null;
         if (found.sure) {
-          const kind = found.post.calculated ? 'згенерований' : 'відомий';
-          show(`Траса ${ref}, приблизно ${found.km.toFixed(1)} км`, `Найближчий ${kind} стовпчик: ${found.post.km} км, за ${distance} км.`, position);
+          const nearest = found.post.calculated ? 'locate.nearestGenerated' : 'locate.nearestKnown';
+          show(tt('locate.aboutTitle', { ref, km }), tt(nearest, { km: found.post.km, distance }), position);
         } else {
-          const or = found.alternative === null ? '' : ` або ${found.alternative.toFixed(1)}`;
-          show(`Траса ${ref}, ${found.km.toFixed(1)}${or} км`, `Відомий лише стовпчик ${found.post.km} км (за ${distance} км), тому напрямок відліку невідомий.`, position);
+          const title = alt === null ? tt('common.roadKm', { ref, km }) : tt('locate.orTitle', { ref, km, alt });
+          show(title, tt('locate.onlyOne', { km: found.post.km, distance }), position);
         }
-        const other = !found.sure && found.alternative !== null ? `Або ${found.alternative.toFixed(1)} км: напрямок невідомий` : '';
+        const other = !found.sure && alt !== null ? tt('locate.orNote', { alt }) : '';
         showPost(ref, found.km, other);
         offerReport(ref, found.post, sourceOf(found.post));
         if (found.sure) offerLink(ref, found.km);
@@ -63,15 +66,10 @@ export function initLocate({ map, setSheet, result, section }) {
     return () => {
       setSheet('mid');
       map.setView([position.lat, position.lon], 14);
-      pin(position, 'Ви тут', true);
-      const why = 'У радіусі 150 м немає траси з відомим номером.';
-      if (!post) return show('Ви не на трасі', `${why} Кілометра тут немає.`, position);
-      pin(post, `${post.ref}, ${post.km} км`);
-      show(
-        `Поруч стовпчик ${post.ref}, ${post.km} км (${(post.meters / 1000).toFixed(1)} км по прямій)`,
-        `${why} Стовпчик стоїть на іншій дорозі.`,
-        position,
-      );
+      pin(position, t('common.you'), true);
+      if (!post) return show(tt('locate.offRoad'), tt('locate.noRoad'), position);
+      pin(post, t('common.refKm', { ref: post.ref, km: post.km }));
+      show(tt('locate.nearPost', { ref: post.ref, km: post.km, distance: (post.meters / 1000).toFixed(1) }), tt('locate.otherRoad'), position);
     };
   }
 
@@ -90,8 +88,11 @@ export function initLocate({ map, setSheet, result, section }) {
     const box = L.DomUtil.create('div', 'leaflet-control');
     const button = L.DomUtil.create('button', 'map-locate', box);
     button.type = 'button';
-    button.title = 'Де я зараз?';
-    button.setAttribute('aria-label', 'Визначити моє місце');
+    // Після зміни мови їх перекладе applyStatic, як і решту сторінки.
+    button.title = t('locate.button');
+    button.dataset.i18nTitle = 'locate.button';
+    button.setAttribute('aria-label', t('locate.mapButton'));
+    button.dataset.i18nAriaLabel = 'locate.mapButton';
     button.append($('locate').querySelector('svg').cloneNode(true));
     L.DomEvent.disableClickPropagation(box);
     L.DomEvent.on(button, 'click', () => $('locate').click());
@@ -100,8 +101,8 @@ export function initLocate({ map, setSheet, result, section }) {
   locateControl.addTo(map);
 
   $('locate').addEventListener('click', () => {
-    if (!navigator.geolocation) return show('Геолокація недоступна', 'Торкніться карти, щоб вказати місце вручну.');
-    show('Визначаю ваше місце…');
+    if (!navigator.geolocation) return show(tt('common.noGeo'), tt('locate.tapMap'));
+    show(tt('common.finding'));
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         showMe(coords);
@@ -109,7 +110,7 @@ export function initLocate({ map, setSheet, result, section }) {
         map.setView([coords.latitude, coords.longitude], 14);
         whereAmI({ lat: coords.latitude, lon: coords.longitude }, coords);
       },
-      () => show('Немає доступу до геолокації', 'Дозвольте її в браузері або торкніться карти.'),
+      () => show(tt('common.noGeoAccess'), tt('locate.allow')),
       { enableHighAccuracy: true, timeout: 30000 },
     );
   });

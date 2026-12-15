@@ -2,13 +2,16 @@
 import { sharing, sendFeedback, config, signedIn, signIn, account, signOut, forgetAccount } from './shared.js';
 import { TELEGRAM } from './config.js';
 import { visit, trackChoice, chooseTracking } from './visit.js';
+import { t, put, onLangChange } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
 // Обліковий запис у меню «Ще». Без налаштованого входу на сервері блок сховано.
-const STATUSES = { trusted: 'довірений, стовпчики схвалюються самі', blocked: 'надсилання вимкнене', normal: 'стовпчики перевіряє власник' };
+// Стан облікового запису: trusted, blocked чи normal (тексти account.* у js/lang).
+const STATUSES = ['trusted', 'blocked', 'normal'];
 
 export function initMenu() {
+  let forgetAsked = false; // «Видалити обліковий запис» уже питало «Точно?»
   $('more-open').addEventListener('click', () => {
     renderAccount();
     $('more').showModal();
@@ -25,25 +28,22 @@ export function initMenu() {
   $('contact-form').addEventListener('input', () => {
     $('contact-status').textContent = '';
   });
+  onLangChange(() => renderAccount());
 
   $('contact-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = $('contact-text').value.trim();
     if (!text) {
-      $('contact-status').textContent = 'Напишіть, будь ласка, повідомлення.';
+      put($('contact-status'), 'contact.empty');
       return;
     }
     $('contact-send').disabled = true;
-    $('contact-status').textContent = 'Надсилаю…';
+    put($('contact-status'), 'common.sending');
     const result = await sendFeedback(text, $('contact-reply').value.trim());
     $('contact-send').disabled = false;
     // Невдале повідомлення лишається в полі, щоб не набирати вдруге.
     if (result === 'sent') $('contact-text').value = '';
-    $('contact-status').textContent = {
-      sent: 'Дякуємо, повідомлення надіслано.',
-      limit: 'На сьогодні повідомлень досить, спробуйте завтра.',
-      failed: 'Не надіслано. Перевірте зв’язок і спробуйте ще раз.',
-    }[result];
+    put($('contact-status'), `contact.${result}`);
   });
 
   async function renderAccount() {
@@ -52,12 +52,14 @@ export function initMenu() {
     $('signin').hidden = signed;
     $('signout').hidden = !signed;
     $('forget').hidden = !signed;
-    $('forget').textContent = 'Видалити обліковий запис';
-    $('account-text').textContent = signed ? 'Ви увійшли.' : 'Увійдіть, щоб ваші стовпчики враховувалися за вами.';
+    forgetAsked = false;
+    put($('forget'), 'account.forget');
+    $('account-text').textContent = t(signed ? 'account.signedIn' : 'account.invite');
     if (!signed || $('account').hidden) return;
     try {
       const me = await account();
-      $('account-text').textContent = `${me.email}: ${STATUSES[me.status]}. Схвалено ${me.approved}, відхилено ${me.rejected}, чекає ${me.pending}.`;
+      const status = STATUSES.includes(me.status) ? t(`account.${me.status}`) : me.status;
+      $('account-text').textContent = t('account.info', { email: me.email, status, approved: me.approved, rejected: me.rejected, pending: me.pending });
     } catch {
       if (!signedIn()) renderAccount();
     }
@@ -70,8 +72,9 @@ export function initMenu() {
   });
   // Перший дотик питає, другий видаляє.
   $('forget').addEventListener('click', async () => {
-    if ($('forget').textContent !== 'Точно видалити?') {
-      $('forget').textContent = 'Точно видалити?';
+    if (!forgetAsked) {
+      forgetAsked = true;
+      put($('forget'), 'account.forgetSure');
       return;
     }
     try {

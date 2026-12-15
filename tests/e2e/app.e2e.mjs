@@ -365,3 +365,77 @@ test('без зв’язку фото чекає разом зі стовпчи�
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// Англійська версія інтерфейсу: ?lang=en, мова браузера й перемикач у меню «Ще».
+test('?lang=en: інтерфейс англійською, пошук «M-06 26» відповідає англійською, текст для рятувальників з номером латиницею', async () => {
+  const { page, context, errors } = await openPage(browser, `${site.url}?lang=en`, { permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.locator('#locate', { hasText: 'Where am I?' }).waitFor();
+  assert.equal(await page.getAttribute('html', 'lang'), 'en');
+  assert.equal(new URL(page.url()).search, '', 'параметр прибрано, вибір запам’ятовано');
+  assert.match(await page.title(), /^Trasa/);
+  assert.equal(await page.getAttribute('meta[name=description]', 'content'), 'Find out which kilometre of a Ukrainian road you are on, or find a point by road number and kilometre.');
+  assert.equal(await page.locator('.bar').innerText(), 'Drive\nAt a km post\nMark\nMore');
+  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Road or town');
+  // Біля М-06, 26 км відомих стовпчиків немає (вони починаються з 573 км): відповідь чесна, англійською.
+  await search(page, 'M-06', '26');
+  await page.locator('#result-title', { hasText: 'М-06, km 26: could not pinpoint' }).waitFor();
+  assert.equal(await page.locator('#result-details').innerText(), 'The map shows the nearest known km post: 573.');
+  // Відомий стовпчик: текст для рятувальників з номером латиницею.
+  await search(page, 'M-03', '26');
+  await result(page).filter({ hasText: 'Road М-03, km 26' }).waitFor();
+  assert.equal(await page.locator('#result-details').innerText(), 'Based on a km post from OpenStreetMap.');
+  await page.getByRole('button', { name: 'Copy for rescuers' }).click();
+  await page.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Road M-03, km 26\. Coordinates \(lat, lon\): \d+\.\d{5}, \d+\.\d{5}\. Map: https:\/\/maps\.google\.com\//);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('англійська за мовою браузера; перемикач у меню «Ще» міняє мову одразу й запам’ятовує її', async () => {
+  const { page, context, errors } = await openPage(browser, site.url, { locale: 'en-GB' });
+  await page.locator('#locate', { hasText: 'Where am I?' }).waitFor();
+  await page.click('#more-open');
+  const menu = page.locator('#more');
+  assert.equal(await menu.locator('h2').innerText(), 'More');
+  assert.equal(await page.locator('#more-close').innerText(), 'Close');
+  assert.match(await menu.innerText(), /Tap the map to see the kilometre at that spot/);
+  assert.equal(await menu.getByRole('button', { name: 'English' }).getAttribute('aria-pressed'), 'true');
+
+  await menu.getByRole('button', { name: 'Українська' }).click();
+  await menu.locator('h2', { hasText: 'Ще' }).waitFor();
+  assert.equal(await page.getAttribute('html', 'lang'), 'uk');
+  assert.equal(await page.locator('#locate').innerText(), 'Де я зараз?');
+  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Траса або місто');
+  assert.equal(await menu.getByRole('button', { name: 'Українська' }).getAttribute('aria-pressed'), 'true');
+  await page.reload();
+  await page.locator('#locate', { hasText: 'Де я зараз?' }).waitFor();
+
+  await page.click('#more-open');
+  await menu.getByRole('button', { name: 'English' }).click();
+  await menu.locator('h2', { hasText: 'More' }).waitFor();
+  await page.reload();
+  await page.locator('#locate', { hasText: 'Where am I?' }).waitFor();
+  assert.equal(await page.getAttribute('html', 'lang'), 'en');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('перемикання мови перекладає вже показану відповідь і режим водіння англійською', async () => {
+  const { page, context, errors } = await openPage(browser, site.url);
+  await search(page, 'М-03', '26');
+  await result(page).filter({ hasText: 'Траса М-03, 26 км' }).waitFor();
+  await page.click('#more-open');
+  await page.locator('#lang').getByRole('button', { name: 'English' }).click();
+  await page.click('#more-close');
+  await result(page).filter({ hasText: 'Road М-03, km 26' }).waitFor();
+  assert.match(await result(page).innerText(), /Based on a km post from OpenStreetMap\./);
+  assert.match(await page.locator('#ribbon-title').innerText(), /^Km posts on М-03$/);
+  await page.click('#demo');
+  const view = page.locator('#drive-view');
+  await view.filter({ hasText: 'demo, sped up' }).waitFor();
+  assert.match(await view.innerText(), /Record km post/);
+  await view.getByRole('button', { name: 'SOS: say where I am' }).click();
+  assert.match(await page.locator('#sos-text').innerText(), /^This is a demo\./);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

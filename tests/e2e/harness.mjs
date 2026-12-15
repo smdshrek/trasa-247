@@ -46,12 +46,14 @@ export async function startBrowser() {
 
 // Нова сторінка зі збереженим місцем та без зовнішніх запитів.
 // api: обробник запитів до сервера спільної бази (route Playwright); без нього вони обриваються, як без зв'язку.
-export async function openPage(browser, url, { geolocation, permissions = [], serviceWorkers = 'block', api = (route) => route.abort() } = {}) {
+// locale: мова браузера (navigator.languages), від неї залежить мова застосунку.
+export async function openPage(browser, url, { geolocation, permissions = [], serviceWorkers = 'block', api = (route) => route.abort(), locale = 'uk-UA' } = {}) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 800 },
-    locale: 'uk-UA',
+    locale,
     serviceWorkers,
-    ...(geolocation ? { geolocation, permissions: ['geolocation', ...permissions] } : {}),
+    ...(geolocation ? { geolocation } : {}),
+    permissions: [...(geolocation ? ['geolocation'] : []), ...permissions],
   });
   await context.route(/tile\.openstreetmap\.org/, (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
   await context.route(/api\.trasa247\.online/, api);

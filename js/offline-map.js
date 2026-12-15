@@ -1,6 +1,8 @@
 // Офлайн-карта: лежить на сервері частинами (scripts/split-map.mjs), зберігається
 // на пристрої й читається звідти. Назва сховища не починається з «trasa247-»,
 // щоб оновлення застосунку його не стерло.
+import { t, lang } from './i18n.js';
+
 const STORE = 'trasa247map';
 const INDEX = new URL('../data/map/index.json', import.meta.url).href;
 const partUrl = (i) => new URL(`part-${String(i).padStart(2, '0')}.bin`, INDEX).href;
@@ -53,7 +55,7 @@ export async function downloadMap(onProgress) {
       }
       await cache.put(partUrl(i), new Response(new Blob(chunks)));
     }
-    if (done !== description.size) throw new Error('Карта отримана не повністю.');
+    if (done !== description.size) throw new Error(t('map.incomplete'));
     // Опис пишемо останнім: без нього недокачана карта не вважається збереженою.
     await cache.put(INDEX, new Response(JSON.stringify(description)));
   } catch (error) {
@@ -90,7 +92,7 @@ export async function mapLayer(blob) {
   return protomapsL.leafletLayer({
     url: new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], 'map.pmtiles'))),
     flavor: 'light',
-    lang: 'uk',
+    lang: lang(),
     maxDataZoom: 12,
     pane: 'offline',
   });

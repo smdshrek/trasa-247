@@ -1,15 +1,16 @@
 // Пошук за трасою й кілометром, вибір траси зі списку й посилання на кілометр чи трасу.
 import { buildGraph, pointBetween, fillSection, haversine } from './geo.js';
 import { loadKm, config } from './shared.js';
-import { normalizeRef, roadAround, roadLines, roadCatalog, searchRoads, postsOnRoad, readKmHash, readRoadHash } from './data.js';
+import { typedRef, roadAround, roadLines, roadCatalog, searchRoads, postsOnRoad, readKmHash, readRoadHash } from './data.js';
 import { roadGraph } from './estimate.js';
 import { sourceOf } from './result.js';
+import { t, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
 // Вибір траси зі списку: пошук за номером (а з назвами й за назвою).
 const describe = ({ posts, from, to }) =>
-  posts ? `стовпчиків: ${posts}, ${from === to ? from : `${from}–${to}`} км` : 'стовпчиків ще немає';
+  posts ? t('search.posts', { n: posts, range: from === to ? from : `${from}–${to}` }) : t('search.noPostsYet');
 
 // setSheet потрібен, щоб підняти панель над клавіатурою.
 export function attachPicker(input, list, setSheet, onPick) {
@@ -43,7 +44,7 @@ export function attachPicker(input, list, setSheet, onPick) {
     if (found.length > 100) {
       const more = document.createElement('li');
       more.className = 'more';
-      more.textContent = `Ще ${found.length - 100}. Уточніть номер або назву.`;
+      more.textContent = t('search.more', { n: found.length - 100 });
       list.append(more);
     }
     list.hidden = !found.length;
@@ -70,27 +71,27 @@ export function initSearch({ map, setSheet, result, section }) {
   const { showRibbon } = section;
 
   function findKm(ref, km) {
-    show(`Шукаю ${ref}, ${km} км…`);
+    show(tt('search.searching', { ref, km }));
     run(async () => {
       await loadKm(ref, km);
       const posts = await postsOnRoad(ref);
       if (!posts.length) {
-        return () => show(`Траса ${ref}`, 'На цій трасі немає жодного відомого стовпчика.');
+        return () => show(tt('common.roadTitle', { ref }), tt('search.noPosts'));
       }
       const sorted = [...posts].sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km));
       const nearest = sorted[0];
       const done = (point, details, about) => () => {
         setSheet('mid');
-        pin(point, `${ref}, ${km} км`, true);
+        pin(point, t('common.refKm', { ref, km }), true);
         map.setView([point.lat, point.lon], 14);
-        show(`Траса ${ref}, ${km} км`, details, point);
+        show(tt('common.roadKm', { ref, km }), details, point);
         showPost(ref, km);
         showRibbon(ref, km);
         offerReport(ref, about.post, about.source);
         offerLink(ref, km);
       };
-      const source = nearest.own ? ', який ви записали' : nearest.shared ? ', який позначили користувачі' : ' з OpenStreetMap';
-      if (Math.abs(nearest.km - km) < 0.05) return done(nearest, `За стовпчиком${source}.`, { post: nearest, source: sourceOf(nearest) });
+      const by = nearest.own ? 'search.byOwn' : nearest.shared ? 'search.byShared' : 'search.byOsm';
+      if (Math.abs(nearest.km - km) < 0.05) return done(nearest, tt(by), { post: nearest, source: sourceOf(nearest) });
 
       const lows = sorted.filter((p) => p.km < km).slice(0, 3);
       const highs = sorted.filter((p) => p.km > km).slice(0, 3);
@@ -101,27 +102,27 @@ export function initSearch({ map, setSheet, result, section }) {
         const middle = { lat: (low.lat + high.lat) / 2, lon: (low.lon + high.lon) / 2 };
         const ways = await roadAround(middle, ref, Math.round(straight / 2 + 5000));
         const point = pointBetween(buildGraph(ways), low, high, km);
-        if (point) return done(point, `Приблизно: обчислено між стовпчиками ${low.km} і ${high.km} км.`, { post: { km, lat: point.lat, lon: point.lon }, source: 'computed' });
+        if (point) return done(point, tt('search.between', { low: low.km, high: high.km }), { post: { km, lat: point.lat, lon: point.lon }, source: 'computed' });
       }
       // За крайніми відомими стовпчиками: беремо найближчий згенерований.
       if (config().generated) {
         const made = (await fillSection(posts, roadGraph(ref))).posts.find((p) => Math.abs(p.km - km) <= 0.5);
-        if (made) return done(made, `Приблизно: згенерований стовпчик ${made.km} км. Перевірте на місці.`, { post: made, source: 'generated' });
+        if (made) return done(made, tt('search.generated', { km: made.km }), { post: made, source: 'generated' });
       }
       return () => {
-        pin(nearest, `Стовпчик ${nearest.km} км`);
+        pin(nearest, t('common.post', { km: nearest.km }));
         map.setView([nearest.lat, nearest.lon], 12);
-        show(`${ref}, ${km} км: точно визначити не вдалося`, `На карті найближчий відомий стовпчик: ${nearest.km} км.`);
+        show(tt('search.notExact', { ref, km }), tt('search.nearest', { km: nearest.km }));
       };
     });
   }
 
   $('search').addEventListener('submit', (event) => {
     event.preventDefault();
-    const ref = normalizeRef($('road').value);
+    const ref = typedRef($('road').value);
     const km = parseFloat($('km').value.replace(',', '.'));
-    if (!ref) return show('Незрозумілий номер траси', 'Приклади: М-06, Н-11, Т-10-12.');
-    if (!(km >= 0)) return show('Вкажіть кілометр', 'Наприклад: 120 або 120,5.');
+    if (!ref) return show(tt('common.badRef'), tt('common.refExamples'));
+    if (!(km >= 0)) return show(tt('search.askKm'), tt('search.kmExample'));
     findKm(ref, km);
   });
 
@@ -142,7 +143,7 @@ export function initSearch({ map, setSheet, result, section }) {
       }).addTo(highlight);
       map.fitBounds(drawn.getBounds(), { padding: [20, 20] });
     }
-    show(`Траса ${road.ref}`, [road.name, describe(road)].filter(Boolean).join(' · '));
+    show(tt('common.roadTitle', { ref: road.ref }), () => [road.name, describe(road)].filter(Boolean).join(' · '));
     showRibbon(road.ref);
   }
 
@@ -162,9 +163,9 @@ export function initSearch({ map, setSheet, result, section }) {
         .then((list) => {
           const road = list.find((r) => r.ref === ref);
           if (road) return showRoad(road);
-          show(`Траса ${ref}`, 'Такої траси застосунок не знає.');
+          show(tt('common.roadTitle', { ref }), tt('search.unknownRoad'));
         })
-        .catch(() => show(`Траса ${ref}`, 'Не вдалося завантажити список трас.'));
+        .catch(() => show(tt('common.roadTitle', { ref }), tt('search.listFailed')));
     }
     return true;
   }

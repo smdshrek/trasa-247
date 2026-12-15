@@ -2,9 +2,9 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-56ed645544';
+const CACHE = 'trasa247-3e53d7b22c';
 const SHELL = [
-  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js',
+  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
   'manifest.webmanifest', 'icon.svg',
 ];

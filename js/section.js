@@ -5,6 +5,7 @@ import { config } from './shared.js';
 import { postsOnRoad } from './data.js';
 import { createRibbon } from './ui.js';
 import { roadGraph } from './estimate.js';
+import { t, tt, onLangChange } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,7 +13,8 @@ const $ = (id) => document.getElementById(id);
 // й місце на карті та повертаємо їх, щоб стовпчики не «зникали».
 const VIEW = 'trasa247:view';
 
-export function initSection(map) {
+// addDetails: дописати до відповіді в панелі (result.js).
+export function initSection(map, { addDetails }) {
   // Стрічка траси веде карту за собою.
   const focus = L.layerGroup().addTo(map);
   const ribbon = createRibbon(
@@ -70,23 +72,23 @@ export function initSection(map) {
     await showSection(ref).catch((error) => {
       hideSection();
       // Мовчазна порожня карта нічого не пояснює, тому кажемо, що сталося.
-      $('result-details').textContent += ` Стовпчики не намалювалися: ${error.message}`;
+      addDetails(tt('section.drawFailed', { error: error.message }));
     });
     if (km !== null && current?.ref === ref) ribbon.show(km);
     if (current?.ref === ref) ribbon.car(here ? km : null);
   }
 
-  // Малює стовпчики траси й повертає підсумок словами.
+  // Малює стовпчики траси й повертає підсумок словами (функцією, як tt з i18n.js).
   async function showSection(ref, { fit = false } = {}) {
     const id = ++sectionId;
     const known = await postsOnRoad(ref);
     if (known.length < 2) {
       if (id === sectionId) hideSection();
-      return `Позначте ще ${2 - known.length === 2 ? 'два стовпчики' : 'один стовпчик'} на трасі ${ref}, і решта розставиться сама.`;
+      return tt('section.markMore', { n: 2 - known.length, ref });
     }
     // Власник може вимкнути згенеровані стовпчики: тоді лишаються тільки відомі.
     const { posts, gaps } = !config().generated ? { posts: [], gaps: [] } : await fillSection(known, roadGraph(ref));
-    if (id !== sectionId) return '';
+    if (id !== sectionId) return () => '';
     current = { ref, posts: [...posts.map((p) => ({ ...p, calculated: true })), ...known] };
     ribbon.render(ref, current.posts);
     if (fit) {
@@ -97,12 +99,15 @@ export function initSection(map) {
     }
     drawSection();
     rememberView();
-    const missing = gaps.length
-      ? ` Без даних між: ${gaps.slice(0, 3).map(([a, b]) => `${a} і ${b}`).join('; ')}${gaps.length > 3 ? ' та інші' : ''} км.`
-      : '';
-    if (!config().generated) return `На трасі відомих стовпчиків: ${known.length}.`;
-    return `По всій трасі: згенеровано ${posts.length}, відомих ${known.length}.${missing}`;
+    if (!config().generated) return tt('section.known', { n: known.length });
+    return () => {
+      const list = gaps.slice(0, 3).map(([low, high]) => t('section.gapPair', { low, high })).join('; ');
+      const missing = gaps.length ? ` ${t(gaps.length > 3 ? 'section.gapsMore' : 'section.gaps', { list })}` : '';
+      return `${t('section.summary', { generated: posts.length, known: known.length })}${missing}`;
+    };
   }
+
+  onLangChange(() => current && ribbon.relabel());
 
   $('fill').addEventListener('click', () => {
     localStorage.removeItem(VIEW);

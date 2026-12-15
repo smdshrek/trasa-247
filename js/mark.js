@@ -1,18 +1,19 @@
 // Запис стовпчика: в дорозі (місце фіксується в мить натискання) або дотиком по карті.
 import { verdict } from './field.js';
-import { normalizeRef } from './data.js';
+import { typedRef } from './data.js';
 import { track } from './visit.js';
 import { estimate, checkPost, doubtText } from './estimate.js';
 import { attachPicker } from './search.js';
 import { preparePhoto } from './photo.js';
 import { sharing } from './shared.js';
+import { t, tt, put, text } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
 // marks: шар позначок відповіді; result, section, saved: відповідь у панелі, стовпчики траси
 // й записані стовпчики; whereAmI відповідає на дотик по карті, коли нічого не позначаємо.
 export function initMark({ map, marks, setSheet, result, section, saved, whereAmI }) {
-  const { show, pin } = result;
+  const { show, pin, addDetails } = result;
   let pending = null;
   let markId = 0;
   let marking = false;
@@ -20,7 +21,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   // Кнопка знову просто «Зберегти»: попередження про число більше не стосується того, що введено.
   function resetSave() {
     if (pending) delete pending.confirmed;
-    $('mark-save').textContent = 'Зберегти';
+    put($('mark-save'), 'common.save');
   }
   $('mark-km').addEventListener('input', resetSave);
   $('mark-road').addEventListener('input', resetSave);
@@ -30,8 +31,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   let photo = null;
   let photoId = 0;
   let preparing = false;
-  const PHOTO_HINT = $('mark-photo-note').textContent;
-  function setPhoto(url, note = PHOTO_HINT) {
+  function setPhoto(url, note = 'mark.photoHint') {
     photoId++;
     photo = url;
     preparing = false;
@@ -41,7 +41,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
     $('mark-photo-remove').hidden = !url;
     $('mark-photo-add').hidden = !!url;
     $('mark-photo-add').disabled = false;
-    $('mark-photo-note').textContent = note;
+    put($('mark-photo-note'), note);
     $('mark-photo-file').value = '';
   }
   const renderPhotoRow = () => {
@@ -59,14 +59,14 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   $('mark-photo-file').addEventListener('change', async () => {
     const file = $('mark-photo-file').files[0];
     if (!file) return;
-    setPhoto(null, 'Готую фото…');
+    setPhoto(null, 'mark.preparing');
     preparing = true;
     const id = photoId;
     $('mark-photo-add').disabled = true;
     const url = await preparePhoto(file).catch(() => null);
     if (id !== photoId) return;
-    if (url) setPhoto(url, 'Фото додано. Його побачать після перевірки, без даних про місце й телефон.');
-    else setPhoto(null, 'Не вдалося прочитати фото. Спробуйте інше або збережіть без фото.');
+    if (url) setPhoto(url, 'mark.photoAdded');
+    else setPhoto(null, 'mark.photoBad');
   });
 
   function closeMark() {
@@ -87,7 +87,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
       pending = { position, extra: { ...extra, shown } };
       resetSave();
       marks.clearLayers();
-      pin(position, 'Новий стовпчик', true);
+      pin(position, t('mark.newPost'), true);
       // У режимі карти номер траси лишається з попереднього разу, якщо тут його не видно.
       $('mark-road').value = ref ?? (extra.via === 'map' ? $('mark-road').value : '');
       $('mark-km').value = '';
@@ -97,7 +97,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
       show(title, details);
       $('mark-km').focus();
     } catch (error) {
-      show('Не вдалося', error.message);
+      show(tt('common.failed'), error.message);
     }
   }
 
@@ -107,29 +107,29 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
     // Здалеку пальцем у дорогу не влучити, тому спершу наближаємо.
     if (map.getZoom() < 13) {
       map.setView(latlng, 14);
-      return show('Наблизив карту', 'Торкніться точно місця стовпчика.');
+      return show(tt('mark.zoomed'), tt('mark.tapExactly'));
     }
     closeMark();
-    openMark(position, { via: 'map' }, 'Яке число на цьому стовпчику?');
+    openMark(position, { via: 'map' }, tt('mark.whatNumber'));
   });
 
   $('at-post').addEventListener('click', () => {
-    if (!navigator.geolocation) return show('Геолокація недоступна', 'Без неї стовпчик записати не вийде.');
+    if (!navigator.geolocation) return show(tt('common.noGeo'), tt('mark.noGeo'));
     setMarking(false);
     const id = markId;
-    show('Визначаю ваше місце…', 'Стійте біля стовпчика.');
+    show(tt('common.finding'), tt('mark.stand'));
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         if (id !== markId) return;
         const accuracy = Math.round(coords.accuracy);
         if (accuracy > 50) {
-          return show('Сигнал GPS ще неточний', `Похибка близько ${accuracy} м. Зачекайте й натисніть ще раз.`);
+          return show(tt('mark.gpsRough'), tt('mark.gpsRoughWait', { m: accuracy }));
         }
         const position = { lat: coords.latitude, lon: coords.longitude };
         track({ ...position, accuracy, mode: 'mark' });
-        openMark(position, { accuracy, gps: [position.lat, position.lon] }, 'Що написано на стовпчику?', `Місце запам’ятав, точність GPS ±${accuracy} м.`);
+        openMark(position, { accuracy, gps: [position.lat, position.lon] }, tt('mark.whatWritten'), tt('mark.placeKept', { m: accuracy }));
       },
-      () => show('Немає доступу до геолокації', 'Без неї стовпчик записати не вийде.'),
+      () => show(tt('common.noGeoAccess'), tt('mark.noGeo')),
       { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 },
     );
   });
@@ -138,7 +138,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
     closeMark();
     marking = on;
     $('map-mark').setAttribute('aria-pressed', on);
-    $('map-mark').querySelector('span').textContent = on ? 'Завершити' : 'Позначити';
+    put($('map-mark').querySelector('span'), on ? 'bar.finish' : 'bar.mark');
     if (on) {
       // Торкатися треба карти, тому звільняємо їй місце.
       document.activeElement?.blur();
@@ -148,7 +148,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
 
   $('map-mark').addEventListener('click', () => {
     setMarking(!marking);
-    if (marking) show('Торкніться карти там, де стоїть стовпчик', 'Позначте два або більше на одній трасі, і решта розставиться сама.');
+    if (marking) show(tt('mark.tapWhere'), tt('mark.tapTwo'));
     else $('result').hidden = true;
   });
 
@@ -161,22 +161,22 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
     event.preventDefault();
     if (!pending) return;
     // Інакше стовпчик тихо пішов би без фото, яке людина щойно вибрала.
-    if (preparing) return show('Зачекайте секунду', 'Фото ще готується.');
+    if (preparing) return show(tt('mark.wait'), tt('mark.photoNotReady'));
     const { position, extra } = pending;
-    const ref = normalizeRef($('mark-road').value);
+    const ref = typedRef($('mark-road').value);
     const km = parseFloat($('mark-km').value.replace(',', '.'));
-    if (!ref) return show('Незрозумілий номер траси', 'Приклади: М-06, Н-11, Т-10-12.');
-    if (!(km >= 0 && km <= 2000)) return show('Вкажіть кілометр зі стовпчика', 'Наприклад: 120.');
+    if (!ref) return show(tt('common.badRef'), tt('common.refExamples'));
+    if (!(km >= 0 && km <= 2000)) return show(tt('mark.askKm'), tt('mark.kmExample'));
     try {
       const asked = pending;
       const typed = `${ref} ${km}`;
       const checked = await checkPost(position, ref, km, { via: extra.via, confirmed: asked.confirmed === typed });
       if (pending !== asked) return;
-      if (checked.far) return show(`Точка далеко від траси ${ref}`, 'Торкніться ближче до дороги або виправте номер.');
+      if (checked.far) return show(tt('mark.far', { ref }), tt('mark.farHint'));
       if (checked.doubt) {
         pending.confirmed = typed;
-        $('mark-save').textContent = 'Все одно зберегти';
-        return show('Перевірте число на стовпчику', doubtText(km, checked.doubt));
+        put($('mark-save'), 'common.saveAnyway');
+        return show(tt('mark.checkNumber'), () => doubtText(km, checked.doubt));
       }
       const share = $('mark-share').checked;
       // Фото береться лише разом зі згодою ділитися; без неї воно не зберігається й не надсилається.
@@ -185,19 +185,12 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
       const entry = saved.keepPost({ ref, km, position: checked.spot, extra, share, photo: picked });
       const { ways } = checked;
       marks.clearLayers();
-      const filled = ways.length
-        ? await section.showSection(ref)
-        : 'Геометрії цієї траси тут немає, тому розставити стовпчики вздовж неї не вийде.';
-      const title = `Збережено: ${ref}, ${km} км`;
-      show(title, `${verdict(entry)} ${filled}`);
+      const filled = ways.length ? await section.showSection(ref) : tt('mark.noGeometry');
+      const shown = show(tt('common.saved', { ref, km }), () => `${verdict(entry)} ${text(filled)}`);
       // Доля фото відома лише після відповіді сервера: дописуємо, якщо людина ще дивиться на цей запис.
-      if (picked) {
-        saved.photoNote(entry.time).then((note) => {
-          if ($('result-title').textContent === title && !$('result').hidden) $('result-details').textContent += ` ${note}`;
-        });
-      }
+      if (picked) saved.photoNote(entry.time).then((note) => addDetails(note, shown));
     } catch {
-      show('Не вдалося зберегти', 'Перевірте, чи браузер дозволяє зберігати дані (не приватний режим).');
+      show(tt('mark.saveFailed'), tt('mark.storage'));
     }
   });
 

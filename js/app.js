@@ -17,8 +17,11 @@ import { initLocate } from './locate.js';
 import { initSearch } from './search.js';
 import { initMark } from './mark.js';
 import { runShortcut } from './shortcut.js';
+import { initLang, setLang, lang, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
+// Мова потрібна раніше за все інше: частини застосунку одразу пишуть свої тексти.
+await initLang();
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -31,7 +34,7 @@ const marks = L.layerGroup().addTo(map);
 const ownMap = initOwnMap(map, tiles);
 const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false }));
 const result = initResult({ marks });
-const section = initSection(map);
+const section = initSection(map, result);
 const saved = initSaved(section);
 
 const drive = initDrive($('drive'), {
@@ -46,6 +49,15 @@ $('demo').addEventListener('click', drive.demo);
 initInstall($('install'), $('install-steps'), () => readSaved().length > 0);
 
 const menu = initMenu();
+// Перемикач мови в меню «Ще»: діє одразу, без перезавантаження.
+const showLang = () => {
+  for (const button of $('lang').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.lang === lang()));
+};
+$('lang').addEventListener('click', (event) => {
+  const code = event.target.closest('button')?.dataset.lang;
+  if (code) setLang(code).catch(() => {}).finally(showLang);
+});
+showLang();
 const { whereAmI } = initLocate({ map, setSheet, result, section });
 const search = initSearch({ map, setSheet, result, section });
 initMark({ map, marks, setSheet, result, section, saved, whereAmI });
@@ -88,7 +100,7 @@ if (sharing) {
   loadConfig().then(menu.renderAccount);
   finishSignIn().then((problem) => {
     if (problem === null) return;
-    result.show(problem ? 'Вхід не вдався' : 'Ви увійшли', problem);
+    result.show(tt(problem ? 'account.failed' : 'account.welcome'), problem);
     menu.renderAccount();
     saved.sendWaiting();
     visit();

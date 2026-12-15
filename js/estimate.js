@@ -3,6 +3,7 @@
 import { buildGraph, locateWith, fillSection, haversine, closestOnRoad, checkKm } from './geo.js';
 import { loadNear, config } from './shared.js';
 import { roadAt, roadAround, surroundings, postsOnRoad } from './data.js';
+import { t, metres, km as kilometres } from './i18n.js';
 
 // Дорога між двома стовпчиками траси та ще around метрів довкола.
 export const roadGraph = (ref) => async (low, high, around = 0) => {
@@ -32,12 +33,12 @@ export async function generatedPosts(ref) {
 
 export function doubtText(km, { expected, post, meters }) {
   const about = expected.length
-    ? `За сусідніми стовпчиками тут приблизно ${expected.join(' або ')} км, а ви ввели ${km}.`
-    : `Число ${km} не сходиться із сусіднім стовпчиком.`;
-  const source = post.own ? 'ваш запис' : post.shared ? 'зі спільної бази' : 'з карти';
-  const distance = meters < 950 ? `${Math.max(1, Math.round(meters / 100)) * 100} м` : `${(meters / 1000).toFixed(1)} км`;
-  const own = post.own ? ' Якщо помиляється той запис, видаліть його в «Мої стовпчики».' : '';
-  return `${about} Стовпчик ${post.km} км (${source}) стоїть за ${distance} по дорозі.${own} Якщо на стовпчику справді ${km}, натисніть «Все одно зберегти».`;
+    ? t('doubt.expected', { expected: expected.join(` ${t('common.or')} `), km })
+    : t('doubt.mismatch', { km });
+  const source = t(post.own ? 'doubt.own' : post.shared ? 'doubt.shared' : 'doubt.map');
+  const distance = meters < 950 ? metres(Math.max(1, Math.round(meters / 100)) * 100) : kilometres((meters / 1000).toFixed(1));
+  const own = post.own ? ` ${t('doubt.ownWrong')}` : '';
+  return `${about} ${t('doubt.post', { km: post.km, source, distance })}${own} ${t('doubt.confirm', { km })}`;
 }
 
 // Ставить стовпчик на саму дорогу (щоб неточність не заважала обчисленням)

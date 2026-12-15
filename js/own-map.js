@@ -1,6 +1,7 @@
 // Власна карта доріг і збережена офлайн-карта: на випадок, коли зображення карти недоступне.
 import { roadsInView } from './data.js';
 import { savedMap, mapSize, downloadMap, removeMap, mapLayer } from './offline-map.js';
+import { t, tt, onLangChange } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,6 +87,12 @@ export function initOwnMap(map, tiles) {
   tiles.on('tileerror', needOwnMap);
   addEventListener('offline', needOwnMap);
   map.on('moveend', drawOwnMap);
+  // Підписи офлайн-карти тією самою мовою, що й застосунок.
+  onLangChange(() => {
+    if (!offlineLayer) return;
+    dropOfflineMap();
+    showOfflineMap();
+  });
 
   return { drawOwnMap, showOfflineMap, dropOfflineMap };
 }
@@ -98,7 +105,7 @@ export function initMapButton({ show, showOfflineMap, dropOfflineMap }) {
     const saved = await savedMap().catch(() => null);
     mapBytes = saved ? null : await mapSize();
     button.dataset.saved = saved ? 'yes' : '';
-    button.textContent = saved ? 'Видалити офлайн-карту' : `Завантажити офлайн-карту України (${Math.round(mapBytes / 1e6)} МБ)`;
+    button.textContent = saved ? t('map.delete') : t('map.download', { mb: Math.round(mapBytes / 1e6) });
     button.hidden = !saved && !mapBytes;
   }
 
@@ -108,7 +115,7 @@ export function initMapButton({ show, showOfflineMap, dropOfflineMap }) {
       // Перший дотик питає, другий видаляє: щоб не качати знову.
       if (button.dataset.saved !== 'sure') {
         button.dataset.saved = 'sure';
-        button.textContent = 'Точно видалити карту?';
+        button.textContent = t('map.deleteSure');
         return;
       }
       await removeMap();
@@ -118,19 +125,21 @@ export function initMapButton({ show, showOfflineMap, dropOfflineMap }) {
     button.disabled = true;
     try {
       await downloadMap((percent) => {
-        button.textContent = `Завантажую карту: ${percent}%. Не закривайте сторінку.`;
+        button.textContent = t('map.progress', { percent });
       });
       $('more').close();
-      show('Офлайн-карту збережено', 'Тепер міста, села й дороги видно і без інтернету.');
+      show(tt('map.saved'), tt('map.savedText'));
       await renderMapButton();
       showOfflineMap();
     } catch {
-      show('Карту не вдалося зберегти', 'Перевірте зв’язок і вільне місце на телефоні та спробуйте ще раз.');
+      show(tt('map.failed'), tt('map.failedText'));
       await renderMapButton();
     } finally {
       button.disabled = false;
     }
   });
 
+  // Під час завантаження кнопка сама показує відсотки.
+  onLangChange(() => $('offline-map').disabled || renderMapButton());
   return renderMapButton;
 }

@@ -2,16 +2,17 @@
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, sendPost, sendFailure } from './shared.js';
 import { PHOTO_NOTES } from './photo.js';
+import { t, tt, onLangChange } from './i18n.js';
 import { keepPhoto, readPhoto, dropPhoto, keepOnly } from './photo-store.js';
 
 const $ = (id) => document.getElementById(id);
 
 const sharedState = ({ share, sent, photo }) => {
   if (!sharing || !share) return '';
-  if (sent === 'sent') return ` Надіслано в спільну базу.${photo && PHOTO_NOTES[photo] ? ` ${PHOTO_NOTES[photo]}` : ''}`;
-  if (sent === 'refused') return ' Спільна база цей стовпчик не прийняла.';
-  const withPhoto = photo === 'waiting' ? ' разом із фото' : '';
-  return sendFailure() ? ` Чекає на надсилання${withPhoto} (${sendFailure()}).` : ` Чекає на надсилання${withPhoto}.`;
+  if (sent === 'sent') return ` ${t('mine.sent')}${photo && PHOTO_NOTES[photo] ? ` ${PHOTO_NOTES[photo]}` : ''}`;
+  if (sent === 'refused') return ` ${t('mine.refused')}`;
+  const waiting = photo === 'waiting' ? 'mine.waitingPhoto' : 'mine.waiting';
+  return ` ${sendFailure() ? t(`${waiting}Why`, { why: sendFailure() }) : t(waiting)}`;
 };
 
 // Записи, фото яких ще чекає відправки (поле photo: 'waiting').
@@ -23,7 +24,7 @@ export function initSaved(section) {
   const fresh = new Map();
   // Фото, які відкласти не вдалося (сховище недоступне чи повне): живуть лише до закриття.
   const unkept = new Set();
-  // Хто чекає, чим закінчилося надсилання фото (за часом запису), і самі пояснення.
+  // Хто чекає, чим закінчилося надсилання фото (за часом запису), і самі пояснення (tt з i18n.js).
   const waiters = new Map();
   const notes = new Map();
   const tell = (time, text) => {
@@ -83,8 +84,9 @@ export function initSaved(section) {
           const { outcome, photo: fate } = await sendPost(entry, photo);
           if (outcome === 'later') {
             if (waiting) {
-              const fragile = unkept.has(entry.time) ? ' Фото не вдалося відкласти: якщо закрити застосунок до відправки, стовпчик піде без нього.' : '';
-              tell(entry.time, `Немає зв’язку: ${photo ? 'стовпчик і фото чекають' : 'стовпчик чекає'} на надсилання.${fragile}`);
+              const offline = photo ? 'mine.offlinePhoto' : 'mine.offline';
+              const fragile = unkept.has(entry.time);
+              tell(entry.time, () => (fragile ? `${t(offline)} ${t('mine.fragile')}` : t(offline)));
             }
             break;
           }
@@ -93,7 +95,7 @@ export function initSaved(section) {
             patch.photo = outcome !== 'sent' ? 'dropped' : photo ? fate : 'lost';
             fresh.delete(entry.time);
             await dropPhoto(entry.time);
-            tell(entry.time, PHOTO_NOTES[patch.photo]);
+            tell(entry.time, tt(`photo.${patch.photo}`));
           }
           updateSaved(entry.time, patch);
         }
@@ -116,16 +118,18 @@ export function initSaved(section) {
     $('mine-list').replaceChildren(
       ...list.reverse().map((entry) => {
         const item = document.createElement('li');
-        const text = document.createElement('span');
-        text.textContent = `${entry.ref}, ${entry.km} км. ${verdict(entry)}${sharedState(entry)}`;
+        const label = document.createElement('span');
+        label.textContent = t('mine.item', { ref: entry.ref, km: entry.km, verdict: verdict(entry), shared: sharedState(entry) });
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'outline';
-        remove.textContent = 'Видалити';
+        remove.textContent = t('mine.delete');
         // Перший дотик питає, другий видаляє: щоб не стерти випадково.
+        let asked = false;
         remove.addEventListener('click', () => {
-          if (remove.textContent === 'Видалити') {
-            remove.textContent = 'Точно?';
+          if (!asked) {
+            asked = true;
+            remove.textContent = t('mine.sure');
             return;
           }
           removeSaved(entry.time);
@@ -136,7 +140,7 @@ export function initSaved(section) {
           renderSaved();
           if (section.current()) section.showSection(section.current().ref);
         });
-        item.append(text, remove);
+        item.append(label, remove);
         return item;
       }),
     );
@@ -148,6 +152,8 @@ export function initSaved(section) {
     renderSaved();
     sendWaiting();
   });
+
+  onLangChange(renderSaved);
 
   $('export').addEventListener('click', async () => {
     const name = `stovpchyky-${new Date().toISOString().slice(0, 10)}.json`;

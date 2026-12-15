@@ -60,7 +60,7 @@ button.map-locate svg { width: 28px; height: 28px; }
 }
 .topbar > * { pointer-events: auto; }
 h1 { margin: 0; font-size: 1rem; background: var(--green); color: #fff; border: 2px solid #fff; border-radius: 999px; padding: 6px 8px 6px 14px; }
-h1 span { display: inline-block; background: #fff; color: var(--green); border-radius: 999px; padding: 0 8px; }
+h1 b { display: inline-block; background: #fff; color: var(--green); border-radius: 999px; padding: 0 8px; }
 .update {
   position: absolute;
   z-index: 1000;
@@ -164,6 +164,7 @@ button.link { min-height: 40px; padding: 0 6px; background: none; border: 0; col
 .menu::backdrop { background: rgba(0, 0, 0, .5); }
 .menu-head { display: flex; justify-content: space-between; align-items: center; }
 .menu-head h2 { margin: 0; font-size: 1.2rem; }
+.lang { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .menu-link { display: flex; align-items: center; min-height: 44px; color: var(--green-ink); font-weight: 600; }
 .install { display: grid; gap: 8px; }
 .install[hidden] { display: none; }

@@ -2,6 +2,7 @@
 import { haversine, distanceToLine } from './geo.js';
 import { readSaved } from './field.js';
 import { sharedPosts } from './shared.js';
+import { t } from './i18n.js';
 
 const LATIN = { M: 'М', H: 'Н', P: 'Р', T: 'Т', O: 'О', C: 'С' };
 
@@ -21,6 +22,11 @@ export function normalizeRef(input) {
   if (digits.length > 2) return null;
   return `${letter}-${digits.padStart(2, '0')}`;
 }
+
+// Набране людиною: англійською номери пишуть ще й як N-11, R-05, S-01-01 (Н, Р, С).
+// Окремо від normalizeRef, бо той розбирає й теги OpenStreetMap для даних.
+const SPELLED = { N: 'Н', R: 'Р', S: 'С' };
+export const typedRef = (input) => normalizeRef(String(input).trim().replace(/^[nrs]/i, (c) => SPELLED[c.toUpperCase()]));
 
 // Посилання на кілометр: …/#M-06/500.3. Номер латиницею, щоб у повідомленні не було %D0%9C.
 const TO_LATIN = Object.fromEntries(Object.entries(LATIN).map(([latin, own]) => [own, latin]));
@@ -103,7 +109,7 @@ function loader(path, parse) {
       .then(parse)
       .catch(() => {
         promise = undefined;
-        throw new Error('Не вдалося завантажити дані застосунку.');
+        throw new Error(t('data.failed'));
       });
     return promise;
   };
@@ -194,7 +200,7 @@ export async function roadCatalog() {
 export function searchRoads(catalog, query) {
   const text = query.trim().toLowerCase();
   if (!text) return catalog;
-  const compact = text.replace(/[^0-9a-zа-яіїєґ]/g, '').replace(/^[mhptoc]/, (c) => LATIN[c.toUpperCase()].toLowerCase());
+  const compact = text.replace(/[^0-9a-zа-яіїєґ]/g, '').replace(/^[mhptocnrs]/, (c) => (LATIN[c.toUpperCase()] ?? SPELLED[c.toUpperCase()]).toLowerCase());
   return catalog.filter(({ ref, name }) => {
     const full = ref.replaceAll('-', '').toLowerCase();
     // У відгалуження скорочуємо лише номер основної траси, інакше «м10» знаходило б і М-01-01.

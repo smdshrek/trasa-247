@@ -1,4 +1,5 @@
 // Дрібні частини інтерфейсу: одометр, висувна панель, стрічка траси.
+import { t } from './i18n.js';
 
 // Показує число так, щоб цифри прокручувалися, а не стрибали.
 export function roll(element, text) {
@@ -79,13 +80,19 @@ export function initSheet(grip, onResize) {
 
 const ROW = 44;
 const RANK = { calc: 0, known: 1, shared: 2, own: 3 };
-const ABOUT = { own: 'ваш', shared: 'від користувачів', known: 'з OpenStreetMap', calc: 'згенерований' };
 
 // Стрічка траси: стовпчики по порядку. onFocus викликається, коли людина гортає чи торкається.
 export function createRibbon({ section, title, count, progress, list }, onFocus) {
   let rows = [];
   let userScrolls = false;
   let current = -1;
+  let own = 0;
+
+  // Підписи стрічки: окремо, щоб після зміни мови перекласти їх без перемальовування.
+  const label = (ref) => {
+    title.textContent = t('ribbon.title', { ref });
+    count.textContent = t('ribbon.count', { own, total: rows.length });
+  };
 
   const highlight = (index) => {
     list.children[current]?.firstChild.removeAttribute('aria-current');
@@ -130,7 +137,7 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
           plate.className = `plate plate-${post.kind}`;
           plate.textContent = post.km;
           const about = document.createElement('small');
-          about.textContent = ABOUT[post.kind];
+          about.textContent = t(`ribbon.${post.kind}`);
           button.append(plate, about);
           button.addEventListener('click', () => {
             scrollTo(index);
@@ -142,11 +149,10 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
           return item;
         }),
       );
-      const own = rows.filter((p) => p.kind === 'own').length;
+      own = rows.filter((p) => p.kind === 'own').length;
       section.dataset.ref = ref;
       section.hidden = false;
-      title.textContent = `Стрічка ${ref}`;
-      count.textContent = `ваших ${own} з ${rows.length}`;
+      label(ref);
       progress.style.width = `${(own / rows.length) * 100}%`;
       if (at !== null && at !== undefined) this.show(at);
       else scrollTo(0);
@@ -168,12 +174,20 @@ export function createRibbon({ section, title, count, progress, list }, onFocus)
       const span = (rows[low + 1]?.km ?? rows[low].km + 1) - rows[low].km;
       const car = document.createElement('li');
       car.className = 'car';
-      car.textContent = 'ви тут';
+      car.textContent = t('ribbon.here');
       car.style.top = `${list.firstChild.offsetTop + (low + (km - rows[low].km) / span) * ROW + ROW / 2 - 11}px`;
       list.append(car);
     },
     hide() {
       section.hidden = true;
+    },
+    relabel() {
+      label(section.dataset.ref);
+      rows.forEach((post, i) => {
+        list.children[i].querySelector('small').textContent = t(`ribbon.${post.kind}`);
+      });
+      const car = list.querySelector('.car');
+      if (car) car.textContent = t('ribbon.here');
     },
   };
 }

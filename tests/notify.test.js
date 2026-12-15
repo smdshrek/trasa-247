@@ -157,3 +157,85 @@ test('щоденне зведення надсилається раз на до�
   assert.match(await digestText(env), /Відвідувачі сьогодні/);
   assert.deepEqual(kyivNow(new Date('2027-07-01T21:30:00Z')), { day: '2027-07-02', hour: 0 });
 });
+
+// Вхід на сайт і координати першої точки візиту (напряму через record, щоб керувати часом).
+import { details, record } from '../server/visits.js';
+
+function visitor(told, extra = {}) {
+  const env = { DB: localDb(), SALT: 'test', notify: (text) => told.push(text) };
+  const context = { user: null, sender: 's1', agent: 'Mozilla/5.0 (Linux; Android 14) Chrome/120.0 Mobile', language: 'uk-UA,uk;q=0.9,en;q=0.8', country: 'UA', ref: /^[МНРТОС]-[\d-]+$/, fresh: async () => true, room: async () => true, ...extra };
+  return { env, context };
+}
+const DEVICE_ID = 'a'.repeat(30);
+const point = (extra = {}) => ({ lat: 49.84, lon: 24.03, ref: 'М-06', km: 105.4, accuracy: 12, mode: 'locate', ...extra });
+
+test('кожен новий вхід дає повідомлення, а повторне відкриття в межах візиту ні', async () => {
+  const told = [];
+  const { env, context } = visitor(told);
+  await record(env, {}, context, 1000);
+  await record(env, {}, context, 1060); // той самий візит
+  await record(env, {}, context, 1000 + 2 * 3600); // за дві години: новий вхід
+  assert.equal(told.length, 2);
+  assert.match(told[0], /^🌐 Новий вхід на сайт: гість · Android 14 · Chrome 120 · UA · мова uk-UA · новий відвідувач/);
+  assert.ok(told[1].startsWith('🌐 Новий вхід'));
+});
+
+test('без згоди місця в повідомленні немає, зі згодою є точні координати лише для першої точки візиту', async () => {
+  const told = [];
+  const { env, context } = visitor(told);
+  await record(env, { point: point() }, context, 1000); // без device точка ігнорується
+  assert.equal(told.length, 1);
+  assert.ok(!told[0].includes('49.84'));
+
+  const consented = { device: DEVICE_ID, app: true };
+  await record(env, { ...consented, point: point() }, context, 1100);
+  const coords = told.filter((text) => text.startsWith('📍'));
+  assert.equal(coords.length, 1);
+  assert.match(coords[0], /М-06, км 105.4 · точність 12 м\nвизначив своє місце\n49.84, 24.03\nhttps:\/\/www.google.com\/maps\?q=49.84,24.03/);
+  assert.match(coords[0], /застосунок/);
+
+  // Друга точка того ж візиту в Telegram не йде, але в базу записується.
+  await record(env, { ...consented, point: point({ lat: 49.9, km: 110 }) }, context, 1300);
+  assert.equal(told.filter((text) => text.startsWith('📍')).length, 1);
+  assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM points').first()).n, 2);
+
+  // Новий візит (через дві години): знову одне повідомлення з координатами.
+  await record(env, { ...consented, point: point({ mode: 'drive' }) }, context, 1300 + 7200);
+  const all = told.filter((text) => text.startsWith('📍'));
+  assert.equal(all.length, 2);
+  assert.match(all[1], /їде \(режим водіння\)/);
+});
+
+test('у повідомленні про вхід немає пошти й адреси, адмін позначений, боти пропускаються', async () => {
+  const told = [];
+  const { env, context } = visitor(told, { user: { id: 7, email: 'owner@example.com' }, owner: true });
+  await record(env, {}, context, 1000);
+  assert.match(told[0], /адмін · Android 14/);
+  assert.ok(!told.join('\n').includes('owner@example.com'));
+  assert.ok(!told.join('\n').includes('s1'));
+  const bots = [];
+  const bot = visitor(bots, { agent: 'Googlebot/2.1' });
+  await record(bot.env, {}, bot.context, 1000);
+  assert.equal(bots.length, 0);
+});
+
+test('збій сповіщення не заважає записати візит', async () => {
+  const { env, context } = visitor([]);
+  env.notify = () => { throw new Error('Telegram впав'); };
+  await record(env, { device: DEVICE_ID, point: point() }, context, 1000);
+  assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM visits').first()).n, 1);
+  assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM points').first()).n, 1);
+});
+
+test('версії системи й браузера та мова беруться з заголовків, а модель лише коли її названо', () => {
+  const android = 'Mozilla/5.0 (Linux; Android 13; SM-S918B Build/TP1A) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
+  assert.deepEqual(details(android, 'uk-UA,uk;q=0.9'), { system: 'Android 13', model: 'SM-S918B', browserVersion: '120', language: 'uk-UA' });
+  // Chrome ховає модель за «K».
+  assert.equal(details('Mozilla/5.0 (Linux; Android 10; K) Chrome/120.0.0.0 Mobile Safari/537.36').model, '');
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Version/17.2 Mobile/15E148 Safari/604.1';
+  assert.deepEqual(details(iphone, 'en'), { system: 'iOS 17.2', model: '', browserVersion: '17', language: 'en' });
+  assert.equal(details('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36 Edg/120.0').system, 'Windows 10/11');
+  assert.equal(details('Mozilla/5.0 (Windows NT 10.0) Chrome/120 Edg/119.0.1').browserVersion, '119');
+  assert.equal(details('', '').system, '');
+  assert.equal(details('x', '<script>').language, '');
+});

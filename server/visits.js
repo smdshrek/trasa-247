@@ -27,6 +27,37 @@ export function describe(agent = '') {
   };
 }
 
+// Докладніше про пристрій лише для сповіщення власнику: версії системи й браузера та мова. Нічого з цього не зберігається,
+// повний User-Agent теж. Модель Android є, лише коли браузер її називає (Chrome здебільшого пише «K»), iPhone моделі не називає.
+export function details(agent = '', acceptLanguage = '') {
+  const num = (pattern) => agent.match(pattern)?.[1];
+  let system = '';
+  let model = '';
+  if (/Android/.test(agent)) {
+    system = `Android ${num(/Android (\d+)/) ?? ''}`.trim();
+    const name = num(/Android [\d.]+; ([^;)]+?)(?: Build|\))/)?.trim();
+    if (name && name.length > 1 && !/^(K|Mobile)$/i.test(name)) model = name.slice(0, 40);
+  } else if (/iPhone|iPad/.test(agent)) {
+    const version = agent.match(/OS (\d+)[_.](\d+)/);
+    system = `${/iPad/.test(agent) ? 'iPadOS' : 'iOS'}${version ? ` ${version[1]}.${version[2]}` : ''}`;
+  } else if (/Windows/.test(agent)) {
+    system = { '10.0': 'Windows 10/11', '6.3': 'Windows 8.1', '6.2': 'Windows 8', '6.1': 'Windows 7' }[num(/Windows NT (\d+\.\d+)/)] ?? 'Windows';
+  } else if (/Mac OS/.test(agent)) system = 'macOS'; // версію в User-Agent браузери вже не вказують
+  const browserVersion = num(/Edg\/(\d+)/) ?? num(/OPR\/(\d+)/) ?? num(/SamsungBrowser\/(\d+)/) ?? num(/(?:Firefox|FxiOS)\/(\d+)/) ?? num(/(?:Chrome|CriOS)\/(\d+)/) ?? num(/Version\/(\d+)/) ?? '';
+  const language = String(acceptLanguage).split(',')[0].split(';')[0].trim();
+  return { system, model, browserVersion, language: /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(language) ? language : '' };
+}
+
+// Сповіщення власнику в Telegram (env.notify є лише на власному сервері). Збій сповіщення нічого не ламає.
+function tell(env, text) {
+  try {
+    env.notify?.(text);
+  } catch {
+    // сповіщення не головне
+  }
+}
+const MODE_TEXT = { drive: 'їде (режим водіння)', locate: 'визначив своє місце', mark: 'позначає стовпчик' };
+
 const within = (value, min, max) => (typeof value === 'number' && value >= min && value <= max ? value : null);
 
 function cleanPoint(point, ref) {
@@ -41,7 +72,7 @@ function cleanPoint(point, ref) {
 
 // who: user (або null), sender (добовий відбиток адреси), agent, country;
 // fresh() і room() кажуть, чи є ще місце для нового відвідувача та нової точки.
-export async function record(env, body, { user, sender, agent, country, ref, fresh, room }, at = seconds()) {
+export async function record(env, body, { user, owner = false, sender, agent, language = '', country, ref, fresh, room }, at = seconds()) {
   if (BOTS.test(agent)) return;
   const device = typeof body?.device === 'string' && DEVICE.test(body.device) ? await hash(`${env.SALT}:${body.device}`) : null;
   const userId = user?.id ?? null;
@@ -52,6 +83,7 @@ export async function record(env, body, { user, sender, agent, country, ref, fre
   const land = /^[A-Z]{2}$/.test(country) && country !== 'XX' ? country : '';
   const app = body?.app === true ? 1 : 0;
 
+  let newcomer = false;
   let visitor = await env.DB.prepare('SELECT id FROM visitors WHERE key = ?1').bind(key).first();
   // Згоду щойно дали: щойно записаний візит без згоди це та сама людина, а не ще один відвідувач.
   if (!visitor && device) {
@@ -68,19 +100,40 @@ export async function record(env, body, { user, sender, agent, country, ref, fre
     visitor = await env.DB.prepare(
       'INSERT INTO visitors (key, user_id, device, browser, country, app, first, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7) ON CONFLICT(key) DO UPDATE SET last = ?7 RETURNING id',
     ).bind(key, userId, about.device, about.browser, land, app, at).first();
+    newcomer = true;
   }
+  // Хто це, для сповіщень: без пошти й адрес, лише вид пристрою, країна й чи це акаунт.
+  const more = details(agent, language);
+  const who = [
+    owner ? 'адмін' : userId ? 'увійшов' : 'гість',
+    more.system || about.device,
+    more.model,
+    `${about.browser}${more.browserVersion ? ` ${more.browserVersion}` : ''}`,
+    land,
+    more.language && `мова ${more.language}`,
+    app && 'застосунок',
+  ].filter(Boolean).join(' · ');
 
-  const open = await env.DB.prepare('SELECT id FROM visits WHERE visitor_id = ?1 AND seen > ?2 ORDER BY seen DESC LIMIT 1').bind(visitor.id, at - GAP).first();
+  const open = await env.DB.prepare('SELECT id, started FROM visits WHERE visitor_id = ?1 AND seen > ?2 ORDER BY seen DESC LIMIT 1').bind(visitor.id, at - GAP).first();
+  const started = open?.started ?? at;
   if (open) await env.DB.prepare('UPDATE visits SET seen = ?2 WHERE id = ?1').bind(open.id, at).run();
-  else await env.DB.prepare('INSERT INTO visits (visitor_id, started, seen) VALUES (?1, ?2, ?2)').bind(visitor.id, at).run();
+  else {
+    await env.DB.prepare('INSERT INTO visits (visitor_id, started, seen) VALUES (?1, ?2, ?2)').bind(visitor.id, at).run();
+    tell(env, `🌐 Новий вхід на сайт: ${who}${newcomer ? ' · новий відвідувач' : ''}`);
+  }
 
   // Місце приймається лише від пристрою, на якому людина дала згоду.
   const point = device && cleanPoint(body.point, ref);
   if (!point) return;
   const recent = await env.DB.prepare('SELECT 1 AS yes FROM points WHERE visitor_id = ?1 AND at > ?2 LIMIT 1').bind(visitor.id, at - POINT_PAUSE).first();
   if (recent || !(await room())) return;
+  // Перша точка цього візиту: повідомляємо, де людина користується сайтом. Далі в Telegram не йдемо, щоб не стежити за маршрутом.
+  const earlier = await env.DB.prepare('SELECT 1 AS yes FROM points WHERE visitor_id = ?1 AND at >= ?2 LIMIT 1').bind(visitor.id, started).first();
   await env.DB.prepare('INSERT INTO points (visitor_id, at, lat, lon, ref, km, accuracy, mode) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
     .bind(visitor.id, at, point.lat, point.lon, point.ref, point.km, point.accuracy, point.mode).run();
+  if (earlier) return;
+  const road = point.ref ? `${point.ref}${point.km === null ? '' : `, км ${point.km}`}` : 'поза трасою';
+  tell(env, `📍 Координати відвідувача (${who}): ${road}${point.accuracy === null ? '' : ` · точність ${point.accuracy} м`}\n${MODE_TEXT[point.mode]}\n${point.lat}, ${point.lon}\nhttps://www.google.com/maps?q=${point.lat},${point.lon}`);
 }
 
 // where: частина запиту до visitors, value: її значення ?1.

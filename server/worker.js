@@ -555,10 +555,13 @@ async function visit(request, url, env) {
   if (url.pathname === '/visit/forget') await forgetDevice(env, body?.device);
   else {
     const from = await sender(request, env);
+    const user = body?.token ? await session(body.token, env, 'app') : null;
     await record(env, body, {
-      user: body?.token ? await session(body.token, env, 'app') : null,
+      user,
+      owner: !!user && isAdmin(env, user.email),
       sender: from,
       agent: request.headers.get('user-agent') ?? '',
+      language: request.headers.get('accept-language') ?? '',
       country: request.headers.get('cf-ipcountry') ?? '',
       ref: REF,
       // Спершу межа адреси: інакше одна адреса вичерпала б спільну.

@@ -67,6 +67,16 @@ function network(ip) {
 const today = () => new Date().toISOString().slice(0, 10);
 
 // Адреси не зберігаємо: лише відбиток, який щодня інший.
+// Сповіщення адміну в Telegram: env.notify є лише на власному сервері. Збій сповіщення нічого не ламає.
+// Сюди не потрапляють ні пошти, ні адреси, ні контакти людей, лише те, що стосується роботи сайту.
+function tell(env, text, options) {
+  try {
+    env.notify?.(text, options);
+  } catch {
+    // сповіщення не головне
+  }
+}
+
 async function sender(request, env) {
   const ip = network(request.headers.get('cf-connecting-ip') ?? 'local');
   return hex(await digest(`${env.SALT}:${today()}:${ip}`)).slice(0, 32);
@@ -189,6 +199,7 @@ async function finishLogin(url, env) {
   const banned = !known && (await env.DB.prepare('SELECT hash FROM banned WHERE hash = ?1').bind(await fingerprint(`${env.SALT}:${who.sub}`)).first());
   const user = await env.DB.prepare('INSERT INTO users (sub, email, status) VALUES (?1, ?2, ?3) ON CONFLICT(sub) DO UPDATE SET email = ?2 RETURNING id')
     .bind(who.sub, who.email, banned ? 'blocked' : 'normal').first();
+  if (!known && login.scope !== 'admin') tell(env, `👤 Новий користувач увійшов через Google (№${user.id})${banned ? ', заблокований раніше' : ''}.`, { admin: true });
   const grant = secret();
   await env.DB.prepare("INSERT INTO logins (state, challenge, nonce, scope, created, grant_hash, user_id) VALUES (?1, ?2, '', ?3, ?4, ?5, ?6)")
     .bind(state, login.challenge, login.scope, now(), await fingerprint(grant), user.id).run();
@@ -205,6 +216,7 @@ async function redeem(body, url, origin, env) {
   const user = await env.DB.prepare('SELECT email, status FROM users WHERE id = ?1').bind(login.user_id).first();
   if (!user) return null;
   const token = await newSession(env, login.user_id, login.scope);
+  if (login.scope === 'admin') tell(env, '🔐 Вхід в адмінку через Google.', { key: 'admin-google', every: 10 * 60 * 1000 });
   return { token, email: user.email, status: user.status };
 }
 
@@ -235,13 +247,21 @@ async function checkPassword(request, body, env) {
   const many = { error: 'Забагато спроб, спробуйте завтра.', status: 429 };
   const email = String(body?.email ?? '').trim().toLowerCase();
   const password = typeof body?.password === 'string' && body.password.length <= 200 ? body.password : '';
-  if ((await count(env, `${today()}:password:${await sender(request, env)}`)) > DAY_LIMITS.password) return many;
+  const tooMany = () => {
+    tell(env, '⚠️ Забагато спроб входу в адмінку: межа за добу вичерпана.', { key: 'password-limit', every: 3600 * 1000 });
+    return many;
+  };
+  if ((await count(env, `${today()}:password:${await sender(request, env)}`)) > DAY_LIMITS.password) return tooMany();
   // Рахуємо будь-яку пошту: інакше межа сама підказала б, котра з них адмінська.
-  if ((await count(env, `${today()}:account:${await fingerprint(email)}`)) > DAY_LIMITS.account) return many;
+  if ((await count(env, `${today()}:account:${await fingerprint(email)}`)) > DAY_LIMITS.account) return tooMany();
   const saved = isAdmin(env, email) ? await env.DB.prepare('SELECT salt, hash, iterations FROM passwords WHERE email = ?1').bind(email).first() : null;
   // Чужу пошту перевіряємо так само довго, щоб за часом відповіді не вгадати адміна.
   const given = await hashPassword(password, saved?.salt ?? 'AAAAAAAAAAAAAAAAAAAAAA', saved?.iterations ?? PASSWORD_ROUNDS);
-  if (!saved || !password || given.hash !== saved.hash) return { error: 'Невірна пошта або пароль.', status: 401 };
+  if (!saved || !password || given.hash !== saved.hash) {
+    tell(env, '⚠️ Невдала спроба входу в адмінку (невірна пошта або пароль).', { key: 'password-fail', every: 10 * 60 * 1000 });
+    return { error: 'Невірна пошта або пароль.', status: 401 };
+  }
+  tell(env, '🔐 Вхід в адмінку з паролем.', { key: 'admin-password', every: 10 * 60 * 1000 });
   const user = (await env.DB.prepare('SELECT id FROM users WHERE email = ?1 ORDER BY id LIMIT 1').bind(email).first())
     ?? (await env.DB.prepare('INSERT INTO users (sub, email) VALUES (?1, ?2) RETURNING id').bind(`password:${email}`, email).first());
   return { token: await newSession(env, user.id, 'admin'), email };
@@ -400,15 +420,26 @@ async function addPost(body, env, from) {
   if (same.length) {
     // Довірений, стоячи біля стовпчика, підтверджує те, що чекало в черзі.
     const waiting = same.find((post) => post.status === 'pending');
-    if (trusted && !elsewhere && waiting) await env.DB.prepare("UPDATE posts SET status = 'approved', auto = 1, approved_by = ?2 WHERE id = ?1").bind(waiting.id, user.id).run();
+    if (trusted && !elsewhere && waiting) {
+      await env.DB.prepare("UPDATE posts SET status = 'approved', auto = 1, approved_by = ?2 WHERE id = ?1").bind(waiting.id, user.id).run();
+      tell(env, `✅ Довірений підтвердив стовпчик із черги: ${ref}, км ${km}.`);
+    }
     // До чужого стовпчика фото не додається: інакше будь-хто міг би підмінити доказ.
     return json({ ok: true, known: true, ...out, ...told('known') });
   }
-  if ((await count(env, `${today()}:total`)) > DAY_LIMITS.total) return json({ error: 'На сьогодні нових стовпчиків досить, спробуйте завтра.' }, 429);
+  if ((await count(env, `${today()}:total`)) > DAY_LIMITS.total) {
+    tell(env, '⚠️ Добова межа нових стовпчиків вичерпана: нові не приймаються до завтра.', { admin: true, key: 'day-limit', every: 6 * 3600 * 1000 });
+    return json({ error: 'На сьогодні нових стовпчиків досить, спробуйте завтра.' }, 429);
+  }
   const approved = trusted && !elsewhere;
+  let queued = 0;
   if (!approved) {
     const waiting = await env.DB.prepare("SELECT count(*) AS n FROM posts WHERE status = 'pending'").first();
-    if (waiting.n >= PENDING_LIMIT) return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
+    if (waiting.n >= PENDING_LIMIT) {
+      tell(env, '⚠️ Черга на перевірку заповнена: нові стовпчики не приймаються.', { admin: true, key: 'queue-full', every: 6 * 3600 * 1000 });
+      return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
+    }
+    queued = waiting.n + 1;
   }
   // Понад межу фото стовпчик однаково записується, лише без фото. Спершу межа адреси, потім спільна.
   let saved = 'saved';
@@ -422,6 +453,10 @@ async function addPost(body, env, from) {
       saved = 'off';
     });
   }
+  const who = owner ? 'від власника' : user ? (user.status === 'trusted' ? `від довіреного №${user.id}` : `від користувача №${user.id}`) : 'від гостя';
+  const place = `${ref}, км ${km}${photo && saved === 'saved' ? ', з фото' : ''}`;
+  const map = `https://www.google.com/maps?q=${lat},${lon}`;
+  tell(env, approved ? `✅ Новий стовпчик ${who} схвалено автоматично: ${place}\n${map}` : `🆕 Новий стовпчик ${who} чекає схвалення (у черзі ${queued}): ${place}\n${map}`, { admin: !approved });
   return json({ ok: true, ...out, ...told(saved) });
 }
 
@@ -440,6 +475,8 @@ async function addReport(body, env, from) {
   const round = (value) => Math.round(value * 100000) / 100000;
   await env.DB.prepare('INSERT OR IGNORE INTO reports (ref, km, lat, lon, kind, source, sender) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
     .bind(ref, km, round(lat), round(lon), kind, source, from.slice(0, 12)).run();
+  const what = { missing: 'такого стовпчика немає', number: 'неправильне число', place: 'неправильне місце' }[kind];
+  tell(env, `🚩 Скарга: ${ref}, км ${km}, ${what}.\nhttps://www.google.com/maps?q=${round(lat)},${round(lon)}`, { admin: true, key: `report:${ref}:${km}:${kind}`, every: 3600 * 1000 });
   return json({ ok: true });
 }
 
@@ -480,6 +517,8 @@ async function addFeedback(body, env, from) {
   const { n } = await env.DB.prepare('SELECT count(*) AS n FROM feedback').first();
   if (n >= FEEDBACK_LIMIT) return json({ error: 'Скринька заповнена, спробуйте пізніше.' }, 503);
   await env.DB.prepare('INSERT OR IGNORE INTO feedback (text, contact, sender) VALUES (?1, ?2, ?3)').bind(text, contact, from.slice(0, 12)).run();
+  // Контакт у Telegram не йде: адмін побачить його на /admin.
+  tell(env, `💬 Повідомлення розробнику${contact ? ' (з контактом)' : ''}:\n${text.slice(0, 500)}${text.length > 500 ? '…' : ''}`, { admin: true });
   return json({ ok: true });
 }
 
@@ -704,6 +743,7 @@ export default {
       return response;
     } catch (error) {
       console.error(error);
+      tell(env, `🔥 Помилка сервера: ${String(error?.message ?? error).slice(0, 200)}`, { key: `error:${String(error?.message).slice(0, 80)}`, every: 10 * 60 * 1000 });
       return json({ error: 'Помилка сервера.' }, 500);
     }
   },

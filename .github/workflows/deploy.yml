@@ -24,6 +24,9 @@ jobs:
         with:
           node-version: 24 # як на сервері (server/compose.yaml)
       - run: node --test
+      # Браузерні тести (tests/e2e) ганяє Chrome, що вже є на runner.
+      - run: npm ci
+      - run: npm run test:e2e
 
   deploy:
     needs: test

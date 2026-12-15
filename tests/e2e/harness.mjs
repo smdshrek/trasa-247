@@ -1,0 +1,58 @@
+// Загальне для браузерних тестів: статичний сервер сайту й справжній браузер без зовнішньої мережі.
+// Потрібен встановлений Chrome чи Edge (на GitHub Actions Chrome є); змінна E2E_CHANNEL вибирає один із них.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, normalize, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+// Прозорий піксель замість плиток OpenStreetMap: тести не ходять в інтернет.
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+export async function startSite() {
+  const server = createServer(async (request, response) => {
+    let path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname));
+    if (path.endsWith('\\') || path.endsWith('/')) path += 'index.html';
+    try {
+      const body = await readFile(join(root, path));
+      response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((done) => server.close(done)) };
+}
+
+export async function startBrowser() {
+  const channels = process.env.E2E_CHANNEL ? [process.env.E2E_CHANNEL] : ['chrome', 'msedge'];
+  let lastError;
+  for (const channel of channels) {
+    try {
+      return await chromium.launch({ channel });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error(`Не вдалося запустити Chrome чи Edge: ${lastError?.message}`);
+}
+
+// Нова сторінка зі збереженим місцем та без зовнішніх запитів.
+export async function openPage(browser, url, { geolocation, permissions = [], serviceWorkers = 'block' } = {}) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 800 },
+    locale: 'uk-UA',
+    serviceWorkers,
+    ...(geolocation ? { geolocation, permissions: ['geolocation', ...permissions] } : {}),
+  });
+  await context.route(/tile\.openstreetmap\.org/, (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+  await context.route(/api\.trasa247\.online/, (route) => route.abort());
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(url);
+  return { page, context, errors };
+}

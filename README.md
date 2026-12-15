@@ -31,7 +31,7 @@
 python -m http.server 8247 --bind 127.0.0.1
 ```
 
-Відкрити <http://localhost:8247>. Тести: `node --test`.
+Відкрити <http://localhost:8247>. Тести: `node --test`. Браузерні тести справжнього застосунку (пошук, геолокація, режим водіння, офлайн) потребують Chrome чи Edge: `npm install`, далі `npm run test:e2e`; перед викладкою їх проганяє й GitHub. Покриття звичайних тестів: `node --test --experimental-test-coverage`.
 
 Геолокація на телефоні працює лише з HTTPS.
 

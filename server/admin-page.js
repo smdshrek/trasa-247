@@ -475,7 +475,7 @@ start().catch((error) => say(error.message));
 const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
 
 const body = (google) => `
-<header><h1>Траса 247: адмін</h1><button id="signout" type="button" hidden>Вийти</button></header>
+<header><h1>Траса 24/7: адмін</h1><button id="signout" type="button" hidden>Вийти</button></header>
 <main>
 <p id="status" role="status"></p>
 <div id="signin" class="card">
@@ -550,7 +550,7 @@ export function adminPage({ google, appUrl }) {
   const assets = site ? new URL('vendor/', appUrl).href : '';
   const page = `<!doctype html>
 <html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Траса 247: адмін</title>
+<title>Траса 24/7: адмін</title>
 ${assets ? `<link rel="stylesheet" href="${assets}leaflet.css">` : ''}
 <style>${STYLE}</style>
 ${body(google)}

@@ -61,7 +61,7 @@ const page = ({ title, description, url, body, crumbs }) => `<!doctype html>
   <link rel="stylesheet" href="road.css">
 ${breadcrumbs(crumbs)}</head>
 <body>
-  <header><a href="../">Траса 247</a><a href="tel:112" class="sos">112</a></header>
+  <header><a href="../">Траса 24/7</a><a href="tel:112" class="sos">112</a></header>
   <main>
 ${body}
   </main>
@@ -117,7 +117,7 @@ ${posts}${along}${related}${nearby}
     <h2>Зупинилися на цій трасі?</h2>
     <p>Відкрийте <a href="../">застосунок</a> й натисніть «Де я зараз?»: він назве кілометр, якщо поруч є відомі стовпчики, і дасть скопіювати координати для рятувальників чи евакуатора.</p>`;
   const url = `${SITE}/roads/${slug(ref)}.html`;
-  return page({ title, description, url, body, crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], [`Траса ${ref}`, url]] });
+  return page({ title, description, url, body, crumbs: [['Траса 24/7', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], [`Траса ${ref}`, url]] });
 }
 
 const item = ({ ref, name }) => `      <li><a href="${slug(ref)}.html"><strong>${ref}</strong>${name ? ` ${escape(name)}` : ''}</a></li>`;
@@ -130,10 +130,10 @@ ${list.filter((road) => road.ref[0] === letter).map(item).join('\n')}
     </ul>`)
     .join('\n');
   return page({
-    title: 'Траси України: кілометрові стовпчики | Траса 247',
+    title: 'Траси України: кілометрові стовпчики | Траса 24/7',
     description: 'Список трас України державного значення (М, Н, Р, Т) з відомими кілометровими стовпчиками.',
     url: `${SITE}/roads/`,
-    crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`]],
+    crumbs: [['Траса 24/7', `${SITE}/`], ['Усі траси', `${SITE}/roads/`]],
     body: `    <h1>Траси України</h1>
     <p>Дороги державного значення. Місцеві дороги (О, С) шукайте в <a href="../">застосунку</a>. Знаєте стовпчик, якого тут немає? <a href="contribute.html">Додайте його</a>.</p>
 ${groups}`,
@@ -156,10 +156,10 @@ ${roads.map(item).join('\n')}
     : '');
   const url = `${SITE}/roads/contribute.html`;
   return page({
-    title: 'Додати кілометровий стовпчик | Траса 247',
+    title: 'Додати кілометровий стовпчик | Траса 24/7',
     description: 'Як позначити кілометровий стовпчик за пів хвилини й на яких трасах України їх бракує найбільше.',
     url,
-    crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], ['Додати стовпчик', url]],
+    crumbs: [['Траса 24/7', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], ['Додати стовпчик', url]],
     body: `    <p class="crumbs"><a href="./">Усі траси</a></p>
     <h1>Додати кілометровий стовпчик</h1>
     <p>Відомих стовпчиків поки мало, тому на багатьох ділянках застосунок не може назвати кілометр. Кожен записаний стовпчик це покращує для всіх водіїв.</p>

@@ -1,0 +1,4 @@
+/* Сторінка політики приватності. Окремий файл, бо правила CSP не пускають вбудованих стилів. */
+body { font: 16px/1.6 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.1rem; margin-top: 24px; }

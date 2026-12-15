@@ -2,9 +2,9 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-f76e7e8faa';
+const CACHE = 'trasa247-af6336a1e7';
 const SHELL = [
-  './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js',
+  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
   'manifest.webmanifest', 'icon.svg',
 ];

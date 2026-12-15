@@ -64,11 +64,34 @@ export async function downloadMap(onProgress) {
 
 export const removeMap = () => caches.delete(STORE);
 
-export const mapLayer = (blob) =>
-  protomapsL.leafletLayer({
+// Бібліотеки читання карти (понад 160 КБ) потрібні лише тим, хто завантажив офлайн-карту,
+// тому вантажимо їх у мить першого використання, а не з кожною сторінкою.
+const script = (src) =>
+  new Promise((resolve, reject) => {
+    const element = document.createElement('script');
+    element.src = new URL(src, import.meta.url).href;
+    element.onload = resolve;
+    element.onerror = () => reject(new Error(src));
+    document.head.append(element);
+  });
+let libraries;
+const loadLibraries = () => {
+  libraries ??= script('../vendor/pmtiles.js')
+    .then(() => script('../vendor/protomaps-leaflet.js'))
+    .catch((error) => {
+      libraries = undefined;
+      throw error;
+    });
+  return libraries;
+};
+
+export async function mapLayer(blob) {
+  await loadLibraries();
+  return protomapsL.leafletLayer({
     url: new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], 'map.pmtiles'))),
     flavor: 'light',
     lang: 'uk',
     maxDataZoom: 12,
     pane: 'offline',
   });
+}

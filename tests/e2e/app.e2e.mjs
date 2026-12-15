@@ -99,3 +99,24 @@ test('без інтернету застосунок відкривається 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('бібліотеки офлайн-карти вантажаться лише на вимогу', async () => {
+  const { page, context, errors } = await openPage(browser, site.url);
+  await page.locator('.leaflet-container').waitFor();
+  assert.equal(await page.evaluate(() => typeof window.protomapsL), 'undefined', 'до потреби їх немає');
+  const kind = await page.evaluate(async () => {
+    const { mapLayer } = await import('./js/offline-map.js');
+    const layer = await mapLayer(new Blob(['x']));
+    return `${typeof window.pmtiles}/${typeof window.protomapsL}/${typeof layer.addTo}`;
+  });
+  assert.equal(kind, 'object/object/function');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('сторінка політики приватності має оформлення попри суворі правила CSP', async () => {
+  const { page, context, errors } = await openPage(browser, `${site.url}privacy.html`);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).maxWidth), '640px');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

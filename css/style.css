@@ -399,8 +399,12 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 }
 
 /* На телефоні масштаб міняють пальцями, а кнопки лише затуляють карту. */
-@media (max-width: 799px) {
+@media (max-width: 599px) {
   .leaflet-control-zoom { display: none; }
+}
+/* Планшет у портретній орієнтації: панель лишається знизу, але її вміст не розтягується на всю ширину. */
+@media (min-width: 600px) and (max-width: 799px) {
+  .sheet-body { padding-inline: max(16px, calc((100% - 560px) / 2)); }
 }
 
 /* Згода поділитися стовпчиком займає весь рядок форми. */

@@ -1,6 +1,7 @@
 // Спільна база стовпчиків. Отримане тримаємо лише в пам'яті, поки застосунок відкритий.
 // Місце надсилаємо округленим: сервер бачить квадрат близько 10 км, а не точку.
 import { SHARED_API } from './config.js';
+import { photoFate } from './photo.js';
 
 export const sharing = !!SHARED_API;
 const SESSION = 'trasa247:session';
@@ -33,10 +34,12 @@ function load(params) {
       })
       .then(({ posts }) => {
         const before = found.size;
-        for (const { ref, km, lat, lon } of posts) {
+        for (const { ref, km, lat, lon, photo } of posts) {
           // Номер траси потрапляє в підписи на карті, тому пропускаємо лише справжні.
           if (![km, lat, lon].every(Number.isFinite) || !REF.test(ref)) continue;
-          found.set(`${ref}|${km}|${lat}|${lon}`, { ref, km, lat, lon, shared: true });
+          // photo: номер фото на сервері; саме фото вантажиться лише на прохання людини.
+          const shown = Number.isSafeInteger(photo) && photo > 0 ? { photo } : {};
+          found.set(`${ref}|${km}|${lat}|${lon}`, { ref, km, lat, lon, shared: true, ...shown });
         }
         return found.size > before;
       })
@@ -59,25 +62,48 @@ export const loadKm = (ref, km) => load({ ref, km: String(Math.round(km)) });
 let failure = '';
 export const sendFailure = () => failure;
 
-// 'sent': прийнято, 'refused': сервер не приймає такі дані, 'later': спробувати іншим разом.
-export async function sendPost({ ref, km, lat, lon }) {
-  if (!sharing) return 'later';
+// outcome: 'sent' прийнято, 'refused' сервер не приймає такі дані, 'later' спробувати іншим разом.
+// photo (лише коли фото надсилали): доля фото, див. photoFate і PHOTO_NOTES у photo.js.
+export async function sendPost({ ref, km, lat, lon }, photo = null) {
+  if (!sharing) return { outcome: 'later', photo: null };
   try {
     // Без власного content-type: так браузер не робить перед надсиланням окремого запиту (preflight).
     const response = await fetch(`${SHARED_API}/posts`, {
       method: 'POST',
-      body: JSON.stringify({ ref, km, lat, lon, ...(signedIn() && { token: store().getItem(SESSION) }) }),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ ref, km, lat, lon, ...(photo && { photo }), ...(signedIn() && { token: store().getItem(SESSION) }) }),
+      // Фото до 300 КБ на слабкому зв'язку в дорозі йде довше за звичайний запит.
+      signal: AbortSignal.timeout(photo ? 45000 : 8000),
     });
-    failure = response.ok ? '' : `відповідь сервера ${response.status}`;
     const data = await response.json().catch(() => ({}));
+    // Фото відхилене (не JPEG, завелике): стовпчик тоді не записано, тож одразу шлемо його без фото.
+    // 413 без тіла буває від проміжного сервера, але причина та сама: завеликий запит.
+    if (photo && (data.badPhoto || response.status === 413)) {
+      return { ...(await sendPost({ ref, km, lat, lon })), photo: 'bad' };
+    }
+    failure = response.ok ? '' : `відповідь сервера ${response.status}`;
     if (data.signedOut) store()?.removeItem(SESSION);
-    if (response.ok) return 'sent';
+    if (response.ok) return { outcome: 'sent', photo: photo ? photoFate(data) : null };
     // 403 без позначки blocked означає помилку в налаштуваннях сервера: стовпчик ще зачекає.
-    return response.status === 400 || data.blocked ? 'refused' : 'later';
+    return { outcome: response.status === 400 || data.blocked ? 'refused' : 'later', photo: null };
   } catch (error) {
     failure = `немає відповіді, ${error.name}`;
-    return 'later';
+    return { outcome: 'later', photo: null };
+  }
+}
+
+// Фото стовпчика зі спільної бази. Сервер віддає його лише запиту з Origin, тобто через fetch.
+// { blob } або { problem }: пояснення для людини.
+export async function loadPhoto(id) {
+  if (!sharing || navigator.onLine === false) return { problem: 'Без інтернету фото не завантажити.' };
+  try {
+    const response = await fetch(`${SHARED_API}/posts/photo?id=${encodeURIComponent(id)}`, { mode: 'cors', signal: AbortSignal.timeout(20000) });
+    if (response.status === 429) return { problem: 'На сьогодні переглядів фото досить, спробуйте завтра.' };
+    if (response.status === 404) return { problem: 'Цього фото вже немає.' };
+    if (!response.ok) return { problem: 'Не вдалося завантажити фото, спробуйте пізніше.' };
+    const blob = await response.blob();
+    return blob.size ? { blob } : { problem: 'Не вдалося завантажити фото, спробуйте пізніше.' };
+  } catch {
+    return { problem: 'Не вдалося завантажити фото: перевірте зв’язок.' };
   }
 }
 

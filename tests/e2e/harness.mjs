@@ -45,7 +45,8 @@ export async function startBrowser() {
 }
 
 // Нова сторінка зі збереженим місцем та без зовнішніх запитів.
-export async function openPage(browser, url, { geolocation, permissions = [], serviceWorkers = 'block' } = {}) {
+// api: обробник запитів до сервера спільної бази (route Playwright); без нього вони обриваються, як без зв'язку.
+export async function openPage(browser, url, { geolocation, permissions = [], serviceWorkers = 'block', api = (route) => route.abort() } = {}) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 800 },
     locale: 'uk-UA',
@@ -53,7 +54,7 @@ export async function openPage(browser, url, { geolocation, permissions = [], se
     ...(geolocation ? { geolocation, permissions: ['geolocation', ...permissions] } : {}),
   });
   await context.route(/tile\.openstreetmap\.org/, (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
-  await context.route(/api\.trasa247\.online/, (route) => route.abort());
+  await context.route(/api\.trasa247\.online/, api);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

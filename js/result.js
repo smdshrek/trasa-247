@@ -1,6 +1,6 @@
 // Відповідь у панелі: заголовок і пояснення, великий стовпчик, кнопки «Скопіювати»,
 // «Поділитися посиланням» і «Тут помилка», а також позначки відповіді на карті.
-import { sharing, sendReport } from './shared.js';
+import { sharing, sendReport, loadPhoto } from './shared.js';
 import { roadCatalog, kmHash, mapUrl } from './data.js';
 import { roll } from './ui.js';
 
@@ -52,6 +52,7 @@ export function initResult({ marks }) {
 
   function offerReport(ref, post, source) {
     reportable = sharing && source ? { ref, km: post.km, lat: post.lat, lon: post.lon, source } : null;
+    offerPhoto(source === 'shared' ? post.photo : null);
     $('report').hidden = !reportable;
     $('report').disabled = false;
     $('report').textContent = 'Тут помилка';
@@ -82,6 +83,44 @@ export function initResult({ marks }) {
       limit: 'На сьогодні скарг досить',
       failed: 'Не надіслано. Спробувати ще',
     }[result];
+  });
+
+  // «Показати фото» стовпчика зі спільної бази. Вантажимо лише за дотиком: це трафік у дорозі
+  // й денний ліміт переглядів на сервері.
+  let photoId = null;
+  let photoUrl = null;
+
+  function offerPhoto(id) {
+    photoId = sharing && Number.isSafeInteger(id) && id > 0 ? id : null;
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = null;
+    $('photo-show').hidden = !photoId;
+    $('photo-show').disabled = false;
+    $('photo-show').textContent = 'Показати фото';
+    $('photo-note').hidden = true;
+    $('photo-view').hidden = true;
+    $('photo-view').removeAttribute('src');
+  }
+
+  $('photo-show').addEventListener('click', async () => {
+    const id = photoId;
+    $('photo-show').disabled = true;
+    $('photo-show').textContent = 'Завантажую фото…';
+    const { blob, problem } = await loadPhoto(id);
+    // Поки вантажилося, могли показати вже інший стовпчик.
+    if (id !== photoId) return;
+    if (problem) {
+      $('photo-show').disabled = false;
+      $('photo-show').textContent = 'Спробувати ще';
+      $('photo-note').textContent = problem;
+      $('photo-note').hidden = false;
+      return;
+    }
+    photoUrl = URL.createObjectURL(blob);
+    $('photo-view').src = photoUrl;
+    $('photo-view').hidden = false;
+    $('photo-show').hidden = true;
+    $('photo-note').hidden = true;
   });
 
   // Великий стовпчик над повідомленням: траса, кілометр і скільки до наступного.

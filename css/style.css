@@ -411,6 +411,13 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 #mark .share { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 44px; }
 #mark .share input { width: 22px; min-height: 22px; flex: none; }
 #mark .share[hidden] { display: none; }
+/* Необов'язкове фото стовпчика: з'являється лише разом із галочкою «Додати в спільну базу». */
+#mark .photo { grid-column: 1 / -1; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; align-items: center; }
+#mark .photo .sr-only { min-height: 0; }
+#mark-photo-add { grid-column: 1 / -1; }
+.photo img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+/* Фото стовпчика зі спільної бази, завантажене на прохання людини. */
+.post-photo { width: 100%; max-height: 60dvh; object-fit: contain; border-radius: 12px; background: var(--soft); }
 
 .account { display: grid; gap: 8px; justify-items: start; }
 .account p { margin: 0; }

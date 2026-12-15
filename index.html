@@ -64,6 +64,9 @@
         <p id="result-details"></p>
         <button id="copy" type="button" class="secondary">Скопіювати для рятувальників</button>
         <button id="share-km" type="button" class="outline" hidden>Поділитися посиланням</button>
+        <button id="photo-show" type="button" class="outline" hidden>Показати фото</button>
+        <p id="photo-note" class="hint" role="status" hidden></p>
+        <img id="photo-view" class="post-photo" alt="Фото стовпчика" hidden>
         <button id="report" type="button" class="link" hidden>Тут помилка</button>
         <div id="report-form" class="report" hidden>
           <p id="report-title"></p>
@@ -78,6 +81,13 @@
         <label>Траса <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
         <label>Число на стовпчику <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
         <label id="mark-share-row" class="share" hidden><input id="mark-share" type="checkbox"> Додати в спільну базу (побачать усі після перевірки)</label>
+        <div id="mark-photo" class="photo" hidden>
+          <input id="mark-photo-file" type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true">
+          <button id="mark-photo-add" type="button" class="outline">Додати фото (необов’язково)</button>
+          <img id="mark-photo-thumb" alt="Вибране фото стовпчика" hidden>
+          <button id="mark-photo-remove" type="button" class="outline" hidden>Прибрати фото</button>
+          <p id="mark-photo-note" class="hint" role="status">Фото йде лише в спільну базу, без даних про місце й телефон.</p>
+        </div>
         <button id="mark-save" type="submit">Зберегти</button>
         <button id="mark-cancel" type="button" class="outline">Скасувати</button>
         <p class="hint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
@@ -132,6 +142,7 @@
     </div>
     <button type="button" id="offline-map" class="outline" hidden></button>
     <a class="menu-link" href="roads/">Усі траси України</a>
+    <a class="menu-link" href="roads/contribute.html">Додати стовпчик: як це зробити</a>
     <a id="telegram" class="menu-link" target="_blank" rel="noopener noreferrer" hidden>Написати в Telegram</a>
     <details id="contact" hidden>
       <summary>Написати розробнику</summary>

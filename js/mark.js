@@ -4,6 +4,8 @@ import { normalizeRef } from './data.js';
 import { track } from './visit.js';
 import { estimate, checkPost, doubtText } from './estimate.js';
 import { attachPicker } from './search.js';
+import { preparePhoto } from './photo.js';
+import { sharing } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,10 +25,55 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   $('mark-km').addEventListener('input', resetSave);
   $('mark-road').addEventListener('input', resetSave);
 
+  // Фото до стовпчика: лише для спільної бази й лише якщо людина сама його вибрала.
+  // Тримаємо вже перекодоване (JPEG без EXIF), тож мініатюра показує саме те, що піде на сервер.
+  let photo = null;
+  let photoId = 0;
+  let preparing = false;
+  const PHOTO_HINT = $('mark-photo-note').textContent;
+  function setPhoto(url, note = PHOTO_HINT) {
+    photoId++;
+    photo = url;
+    preparing = false;
+    $('mark-photo-thumb').hidden = !url;
+    if (url) $('mark-photo-thumb').src = url;
+    else $('mark-photo-thumb').removeAttribute('src');
+    $('mark-photo-remove').hidden = !url;
+    $('mark-photo-add').hidden = !!url;
+    $('mark-photo-add').disabled = false;
+    $('mark-photo-note').textContent = note;
+    $('mark-photo-file').value = '';
+  }
+  const renderPhotoRow = () => {
+    const offered = sharing && $('mark-share').checked;
+    $('mark-photo').hidden = !offered;
+    // Без галочки фото нікуди не піде, тож і тримати його нема чого.
+    if (!offered && photo) setPhoto(null);
+  };
+  $('mark-share').addEventListener('change', renderPhotoRow);
+  $('mark-photo-add').addEventListener('click', () => $('mark-photo-file').click());
+  $('mark-photo-remove').addEventListener('click', () => {
+    setPhoto(null);
+    $('mark-photo-add').focus();
+  });
+  $('mark-photo-file').addEventListener('change', async () => {
+    const file = $('mark-photo-file').files[0];
+    if (!file) return;
+    setPhoto(null, 'Готую фото…');
+    preparing = true;
+    const id = photoId;
+    $('mark-photo-add').disabled = true;
+    const url = await preparePhoto(file).catch(() => null);
+    if (id !== photoId) return;
+    if (url) setPhoto(url, 'Фото додано. Його побачать після перевірки, без даних про місце й телефон.');
+    else setPhoto(null, 'Не вдалося прочитати фото. Спробуйте інше або збережіть без фото.');
+  });
+
   function closeMark() {
     markId++;
     resetSave();
     pending = null;
+    setPhoto(null);
     $('mark').hidden = true;
   }
 
@@ -45,6 +92,7 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
       $('mark-road').value = ref ?? (extra.via === 'map' ? $('mark-road').value : '');
       $('mark-km').value = '';
       $('mark').hidden = false;
+      renderPhotoRow();
       setSheet('mid');
       show(title, details);
       $('mark-km').focus();
@@ -112,6 +160,8 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   $('mark').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!pending) return;
+    // Інакше стовпчик тихо пішов би без фото, яке людина щойно вибрала.
+    if (preparing) return show('Зачекайте секунду', 'Фото ще готується.');
     const { position, extra } = pending;
     const ref = normalizeRef($('mark-road').value);
     const km = parseFloat($('mark-km').value.replace(',', '.'));
@@ -128,14 +178,24 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
         $('mark-save').textContent = 'Все одно зберегти';
         return show('Перевірте число на стовпчику', doubtText(km, checked.doubt));
       }
+      const share = $('mark-share').checked;
+      // Фото береться лише разом зі згодою ділитися; без неї воно не зберігається й не надсилається.
+      const picked = sharing && share ? photo : null;
       closeMark();
-      const entry = saved.keepPost({ ref, km, position: checked.spot, extra, share: $('mark-share').checked });
+      const entry = saved.keepPost({ ref, km, position: checked.spot, extra, share, photo: picked });
       const { ways } = checked;
       marks.clearLayers();
       const filled = ways.length
         ? await section.showSection(ref)
         : 'Геометрії цієї траси тут немає, тому розставити стовпчики вздовж неї не вийде.';
-      show(`Збережено: ${ref}, ${km} км`, `${verdict(entry)} ${filled}`);
+      const title = `Збережено: ${ref}, ${km} км`;
+      show(title, `${verdict(entry)} ${filled}`);
+      // Доля фото відома лише після відповіді сервера: дописуємо, якщо людина ще дивиться на цей запис.
+      if (picked) {
+        saved.photoNote(entry.time).then((note) => {
+          if ($('result-title').textContent === title && !$('result').hidden) $('result-details').textContent += ` ${note}`;
+        });
+      }
     } catch {
       show('Не вдалося зберегти', 'Перевірте, чи браузер дозволяє зберігати дані (не приватний режим).');
     }

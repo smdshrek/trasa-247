@@ -73,8 +73,8 @@ test('режим водіння відкривається з потрібною
   await result(page).filter({ hasText: 'Траса М-03' }).waitFor();
   await page.click('#drive');
   const view = page.locator('#drive-view');
-  await view.waitFor();
-  assert.match(await view.innerText(), /М-03/);
+  // Траса з'являється після першої відповіді GPS, а не разом з екраном.
+  await view.filter({ hasText: 'М-03' }).waitFor();
   assert.match(await view.innerText(), /Записати стовпчик/);
   await view.getByRole('button', { name: 'Вийти' }).click();
   await view.waitFor({ state: 'hidden' });
@@ -96,6 +96,10 @@ test('без інтернету застосунок відкривається 
   await page.reload();
   await search(page, 'М-03', '26');
   await result(page).filter({ hasText: 'Траса М-03, 26 км' }).waitFor();
+  // Ярлик з іконки теж відкривається без мережі: воркер віддає сторінку без огляду на ?go=.
+  await page.goto(`${site.url}?go=drive`);
+  await page.locator('#drive-view').waitFor();
+  assert.equal(new URL(page.url()).search, '');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -117,6 +121,247 @@ test('бібліотеки офлайн-карти вантажаться лиш
 test('сторінка політики приватності має оформлення попри суворі правила CSP', async () => {
   const { page, context, errors } = await openPage(browser, `${site.url}privacy.html`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).maxWidth), '640px');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('ярлик «Де я зараз?» (?go=locate) одразу шукає місце й прибирає параметр з адреси', async () => {
+  const { page, context, errors } = await openPage(browser, `${site.url}?go=locate`, { geolocation: POST });
+  await result(page).filter({ hasText: 'Траса М-03' }).waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('ярлик «Режим водіння» (?go=drive) відкриває режим водіння, невідомий ярлик лише відкриває застосунок', async () => {
+  const { page, context, errors } = await openPage(browser, `${site.url}?go=drive`, { geolocation: POST });
+  await page.locator('#drive-view').waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  await page.goto(`${site.url}?go=nonsense`);
+  await page.locator('.leaflet-container').waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  assert.equal(await page.locator('#drive-view').isHidden(), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// Вигаданий сервер спільної бази: записує надіслані стовпчики й відповідає, як скаже тест.
+function fakeServer({ answer = () => ({ ok: true }), posts = [], photo = null } = {}) {
+  const sent = [];
+  const photoAsked = [];
+  // offline: сервер недосяжний, як без зв'язку в дорозі.
+  const state = { offline: false };
+  const cors = { 'access-control-allow-origin': '*' };
+  const json = (route, data, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(data) });
+  const handler = (route) => {
+    if (state.offline) return route.abort();
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname === '/posts') {
+      const body = JSON.parse(request.postData());
+      sent.push(body);
+      const { status, ...data } = answer(body);
+      return json(route, data, status);
+    }
+    if (url.pathname === '/posts/photo') {
+      photoAsked.push(url.searchParams.get('id'));
+      return photo ? route.fulfill({ headers: cors, contentType: 'image/jpeg', body: photo }) : json(route, {}, 404);
+    }
+    if (url.pathname === '/posts') return json(route, { posts });
+    if (url.pathname === '/config') return json(route, {});
+    return json(route, {}, 404);
+  };
+  return { sent, photoAsked, handler, state };
+}
+
+// JPEG з канви з дописаним EXIF: поворот «на 90°» (як пише телефон, знятий вертикально) і мітка,
+// яка імітує координати GPS. Після обробки в застосунку від EXIF не має лишитися нічого.
+const SECRET = 'GPS-50.385618N-30.793733E';
+async function jpegWithExif(page) {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1600;
+    canvas.height = 1200;
+    const context = canvas.getContext('2d');
+    for (let i = 0; i < 400; i++) {
+      context.fillStyle = `hsl(${(i * 37) % 360} 70% 50%)`;
+      context.fillRect((i * 97) % 1600, (i * 53) % 1200, 120, 90);
+    }
+    return canvas.toDataURL('image/jpeg', 0.95).split(',')[1];
+  });
+  const raw = Buffer.from(base64, 'base64');
+  const tiff = Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+  const exif = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff, Buffer.from(SECRET, 'latin1')]);
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(exif.length + 2);
+  return Buffer.concat([raw.subarray(0, 2), Buffer.from([0xff, 0xe1]), length, exif, raw.subarray(2)]);
+}
+
+// «Біля стовпчика» біля відомого М-03, 26 км: форма запису з уже вписаною трасою.
+async function openMark(page) {
+  await page.click('#at-post');
+  await page.locator('#mark').waitFor();
+  assert.equal(await page.inputValue('#mark-road'), 'М-03');
+  await page.fill('#mark-km', '26');
+}
+
+const pickPhoto = async (page, buffer) => {
+  await page.setInputFiles('#mark-photo-file', { name: 'stovpchyk.jpg', mimeType: 'image/jpeg', buffer });
+  await page.locator('#mark-photo-thumb').waitFor();
+};
+
+test('фото стовпчика йде на сервер як JPEG без EXIF, повернуте й зменшене', async () => {
+  const server = fakeServer({ answer: () => ({ ok: true, photo: 'saved' }) });
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await openMark(page);
+  assert.equal(await page.locator('#mark-photo').isHidden(), !(await page.isChecked('#mark-share')));
+  await page.check('#mark-share');
+  await page.getByRole('button', { name: 'Додати фото (необов’язково)' }).waitFor();
+  const original = await jpegWithExif(page);
+  assert.ok(original.includes(SECRET) && original.includes('Exif'), 'вихідне фото має EXIF');
+  await pickPhoto(page, original);
+  await page.getByRole('button', { name: 'Прибрати фото' }).waitFor();
+  await page.click('#mark-save');
+  await result(page).filter({ hasText: 'Фото надіслано разом зі стовпчиком' }).waitFor();
+
+  assert.equal(server.sent.length, 1);
+  const [post] = server.sent;
+  assert.equal(post.ref, 'М-03');
+  assert.equal(post.km, 26);
+  assert.match(post.photo, /^data:image\/jpeg;base64,/);
+  const bytes = Buffer.from(post.photo.split(',')[1], 'base64');
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(bytes.length <= 300 * 1024, `${bytes.length} байтів`);
+  assert.equal(bytes.includes('Exif'), false, 'EXIF прибрано');
+  assert.equal(bytes.includes(SECRET), false, 'мітки GPS немає');
+  // Кадр «боком» повернуто, а довша сторона 1280.
+  const size = await page.evaluate(async (url) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }, post.photo);
+  assert.deepEqual(size, [960, 1280]);
+  // Після відправки фото ніде на пристрої не лишається.
+  const stored = await page.evaluate(() => [localStorage.getItem('trasa247:mine'), document.querySelector('#mark-photo-thumb').getAttribute('src')]);
+  assert.equal(stored[0].includes('base64'), false);
+  assert.equal(stored[1], null);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('без галочки «Додати в спільну базу» фото не пропонується, не зберігається й не надсилається', async () => {
+  const server = fakeServer();
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await openMark(page);
+  await page.check('#mark-share');
+  await pickPhoto(page, await jpegWithExif(page));
+  // Людина передумала ділитися: фото зникає разом із пропозицією.
+  await page.uncheck('#mark-share');
+  assert.equal(await page.locator('#mark-photo').isHidden(), true);
+  assert.equal(await page.locator('#mark-photo-thumb').isHidden(), true);
+  await page.click('#mark-save');
+  await result(page).filter({ hasText: 'Збережено: М-03, 26 км' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.deepEqual(server.sent, []);
+  const kept = await page.evaluate(async () => ({
+    mine: localStorage.getItem('trasa247:mine'),
+    databases: (await indexedDB.databases()).map((d) => d.name),
+  }));
+  assert.equal(kept.mine.includes('photo'), false);
+  assert.equal(kept.databases.includes('trasa247-photos'), false);
+  // У режимі водіння фото не пропонуємо: там записує пасажир на ходу.
+  assert.equal(await page.locator('#drive-view input[type=file]').count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('фото, якого сервер не прийняв (badPhoto), не заважає: стовпчик надсилається знову без нього', async () => {
+  const server = fakeServer({ answer: (body) => (body.photo ? { status: 400, error: 'Фото має бути JPEG до 400 КБ.', badPhoto: true } : { ok: true }) });
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await openMark(page);
+  await page.check('#mark-share');
+  await pickPhoto(page, await jpegWithExif(page));
+  await page.click('#mark-save');
+  await result(page).filter({ hasText: 'Фото не підійшло серверу' }).waitFor();
+  assert.equal(server.sent.length, 2);
+  assert.ok(server.sent[0].photo);
+  assert.equal(server.sent[1].photo, undefined);
+  assert.deepEqual([server.sent[1].ref, server.sent[1].km], ['М-03', 26]);
+  await page.click('#more-open');
+  await page.locator('#mine summary').click();
+  assert.match(await page.locator('#mine-list').innerText(), /Надіслано в спільну базу\. Фото не підійшло серверу/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('фото стовпчика зі спільної бази вантажиться лише за дотиком', async () => {
+  const photo = await (async () => {
+    const { page, context } = await openPage(browser, site.url);
+    const base64 = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 40;
+      canvas.height = 30;
+      canvas.getContext('2d').fillRect(0, 0, 20, 15);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    await context.close();
+    return Buffer.from(base64, 'base64');
+  })();
+  const server = fakeServer({ posts: [{ ref: 'М-03', km: 26, lat: POST.latitude, lon: POST.longitude, photo: 7 }], photo });
+  const { page, context, errors } = await openPage(browser, site.url, { api: server.handler });
+  await search(page, 'М-03', '26');
+  await result(page).filter({ hasText: 'який позначили користувачі' }).waitFor();
+  const show = page.getByRole('button', { name: 'Показати фото' });
+  await show.waitFor();
+  assert.deepEqual(server.photoAsked, []);
+  await show.click();
+  const view = page.getByRole('img', { name: 'Фото стовпчика' });
+  await view.waitFor();
+  assert.deepEqual(server.photoAsked, ['7']);
+  assert.match(await view.getAttribute('src'), /^blob:/);
+  assert.equal(await view.evaluate((image) => image.naturalWidth), 40);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('без зв’язку фото спільного стовпчика не вантажиться, а пояснення спокійне', async () => {
+  const server = fakeServer({ posts: [{ ref: 'М-03', km: 26, lat: POST.latitude, lon: POST.longitude, photo: 7 }] });
+  const { page, context, errors } = await openPage(browser, site.url, { api: server.handler });
+  await search(page, 'М-03', '26');
+  await page.getByRole('button', { name: 'Показати фото' }).click();
+  await page.locator('#photo-note').filter({ hasText: 'Цього фото вже немає' }).waitFor();
+  assert.equal(await page.locator('#photo-view').isHidden(), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('без зв’язку фото чекає разом зі стовпчиком в IndexedDB і йде після повернення зв’язку', async () => {
+  const server = fakeServer({ answer: () => ({ ok: true, photo: 'saved' }) });
+  server.state.offline = true;
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await openMark(page);
+  await page.check('#mark-share');
+  await pickPhoto(page, await jpegWithExif(page));
+  await page.click('#mark-save');
+  await result(page).filter({ hasText: 'стовпчик і фото чекають на надсилання' }).waitFor();
+  const waiting = await page.evaluate(() => JSON.parse(localStorage.getItem('trasa247:mine')));
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].photo, 'waiting');
+  // Сам знімок у localStorage не лежить.
+  assert.equal(JSON.stringify(waiting).includes('base64'), false);
+  // Застосунок закрили й відкрили вже зі зв'язком: фото підтягується зі сховища.
+  server.state.offline = false;
+  await page.reload();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('trasa247:mine'))[0].sent === 'sent');
+  assert.equal(server.sent.length, 1);
+  assert.match(server.sent[0].photo, /^data:image\/jpeg;base64,/);
+  const left = await page.evaluate(async () => {
+    const entry = JSON.parse(localStorage.getItem('trasa247:mine'))[0];
+    const { readPhoto } = await import('./js/photo-store.js');
+    return { photo: entry.photo, stored: await readPhoto(entry.time) };
+  });
+  assert.deepEqual(left, { photo: 'saved', stored: null });
   assert.deepEqual(errors, []);
   await context.close();
 });

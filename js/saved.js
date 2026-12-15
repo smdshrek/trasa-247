@@ -1,47 +1,105 @@
 // «Мої стовпчики»: записані на цьому пристрої, їхнє надсилання в спільну базу й вивантаження.
 import { readSaved, addSaved, updateSaved, removeSaved, verdict, exportText } from './field.js';
 import { sharing, sendPost, sendFailure } from './shared.js';
+import { PHOTO_NOTES } from './photo.js';
+import { keepPhoto, readPhoto, dropPhoto, keepOnly } from './photo-store.js';
 
 const $ = (id) => document.getElementById(id);
 
-const sharedState = ({ share, sent }) => {
+const sharedState = ({ share, sent, photo }) => {
   if (!sharing || !share) return '';
-  if (sent === 'sent') return ' Надіслано в спільну базу.';
+  if (sent === 'sent') return ` Надіслано в спільну базу.${photo && PHOTO_NOTES[photo] ? ` ${PHOTO_NOTES[photo]}` : ''}`;
   if (sent === 'refused') return ' Спільна база цей стовпчик не прийняла.';
-  return sendFailure() ? ` Чекає на надсилання (${sendFailure()}).` : ' Чекає на надсилання.';
+  const withPhoto = photo === 'waiting' ? ' разом із фото' : '';
+  return sendFailure() ? ` Чекає на надсилання${withPhoto} (${sendFailure()}).` : ` Чекає на надсилання${withPhoto}.`;
 };
+
+// Записи, фото яких ще чекає відправки (поле photo: 'waiting').
+const waitingPhotos = () => readSaved().filter((p) => p.photo === 'waiting');
 
 // section: стовпчики траси на карті, щоб перемалювати їх після видалення запису.
 export function initSaved(section) {
-  function keepPost({ ref, km, position, extra, share }) {
+  // Фото, вибрані за цей запуск: так вони надсилаються, навіть якщо відкласти їх в IndexedDB не вдалося.
+  const fresh = new Map();
+  // Фото, які відкласти не вдалося (сховище недоступне чи повне): живуть лише до закриття.
+  const unkept = new Set();
+  // Хто чекає, чим закінчилося надсилання фото (за часом запису), і самі пояснення.
+  const waiters = new Map();
+  const notes = new Map();
+  const tell = (time, text) => {
+    waiters.get(time)?.(text);
+    waiters.delete(time);
+  };
+
+  // photo: data:-адреса JPEG, лише коли людина ділиться стовпчиком. Без share фото відкидається.
+  function keepPost({ ref, km, position, extra, share, photo = null }) {
+    const withPhoto = sharing && share && photo ? { photo: 'waiting' } : {};
     // Без поля share лишаються позначки, про які ще не питали.
-    const entry = { time: new Date().toISOString(), ref, km, ...position, ...extra, ...(sharing ? { share } : {}) };
+    const entry = { time: new Date().toISOString(), ref, km, ...position, ...extra, ...(sharing ? { share } : {}), ...withPhoto };
+    const before = waitingPhotos().map((p) => p.time);
     addSaved(entry);
-    if (entry.share) sendWaiting();
+    // Повторний запис того самого стовпчика замінює попередній: його фото вже не потрібне.
+    const left = new Set(readSaved().map((p) => p.time));
+    for (const time of before) if (!left.has(time)) dropPhoto(time);
+    if (withPhoto.photo) {
+      fresh.set(entry.time, photo);
+      // Обіцянку заводимо одразу: відповідь сервера може прийти раніше, ніж про неї спитають.
+      notes.set(entry.time, new Promise((done) => waiters.set(entry.time, done)));
+      keepPhoto(entry.time, photo).then((kept) => {
+        if (!kept) unkept.add(entry.time);
+        sendWaiting();
+      });
+    } else if (entry.share) sendWaiting();
     navigator.vibrate?.(60);
     renderSaved();
     return entry;
   }
 
+  // Обіцянка пояснення про фото цього запису: що з ним сталося після першої спроби надіслати.
+  const photoNote = (time) => notes.get(time) ?? Promise.resolve('');
+
   // Надсилає позначки, якими користувач вирішив поділитися. Без зв'язку вони чекають.
   let sendingNow = false;
+  let again = false;
   // Відгалуження (М-10-01) старий сервер відхиляв: такі пробуємо ще раз, по разу за запуск.
   const resent = new Set();
   const refusedBranch = (p) => p.sent === 'refused' && /^[МНР]-\d\d-\d\d$/.test(p.ref) && !resent.has(p.time);
   async function sendWaiting() {
-    if (!sharing || sendingNow) return;
+    if (!sharing) return;
+    // Новий запис під час надсилання інших не повинен чекати наступного запуску.
+    if (sendingNow) return void (again = true);
     sendingNow = true;
     const tried = new Set();
     try {
-      for (;;) {
-        const entry = readSaved().find((p) => p.share && (!p.sent || refusedBranch(p)) && !tried.has(p.time));
-        if (!entry) break;
-        tried.add(entry.time);
-        if (entry.sent) resent.add(entry.time);
-        const outcome = await sendPost(entry);
-        if (outcome === 'later') break;
-        updateSaved(entry.time, { sent: outcome });
-      }
+      do {
+        again = false;
+        for (;;) {
+          const entry = readSaved().find((p) => p.share && (!p.sent || refusedBranch(p)) && !tried.has(p.time));
+          if (!entry) break;
+          tried.add(entry.time);
+          if (entry.sent) resent.add(entry.time);
+          const waiting = entry.photo === 'waiting';
+          const photo = waiting ? fresh.get(entry.time) ?? (await readPhoto(entry.time)) : null;
+          const { outcome, photo: fate } = await sendPost(entry, photo);
+          if (outcome === 'later') {
+            if (waiting) {
+              const fragile = unkept.has(entry.time) ? ' Фото не вдалося відкласти: якщо закрити застосунок до відправки, стовпчик піде без нього.' : '';
+              tell(entry.time, `Немає зв’язку: ${photo ? 'стовпчик і фото чекають' : 'стовпчик чекає'} на надсилання.${fragile}`);
+            }
+            break;
+          }
+          const patch = { sent: outcome };
+          if (waiting) {
+            patch.photo = outcome !== 'sent' ? 'dropped' : photo ? fate : 'lost';
+            fresh.delete(entry.time);
+            await dropPhoto(entry.time);
+            tell(entry.time, PHOTO_NOTES[patch.photo]);
+          }
+          updateSaved(entry.time, patch);
+        }
+      } while (again);
+      // Фото записів, яких уже немає, лежали б даремно. Сховище відкриваємо, лише якщо фото взагалі були.
+      if (readSaved().some((p) => p.photo)) await keepOnly(new Set(waitingPhotos().map((p) => p.time)));
     } finally {
       sendingNow = false;
     }
@@ -71,6 +129,10 @@ export function initSaved(section) {
             return;
           }
           removeSaved(entry.time);
+          if (entry.photo === 'waiting') {
+            fresh.delete(entry.time);
+            dropPhoto(entry.time);
+          }
           renderSaved();
           if (section.current()) section.showSection(section.current().ref);
         });
@@ -101,5 +163,5 @@ export function initSaved(section) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
 
-  return { keepPost, sendWaiting, renderSaved };
+  return { keepPost, sendWaiting, renderSaved, photoNote };
 }

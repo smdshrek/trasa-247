@@ -16,6 +16,7 @@ import { initMenu } from './menu.js';
 import { initLocate } from './locate.js';
 import { initSearch } from './search.js';
 import { initMark } from './mark.js';
+import { runShortcut } from './shortcut.js';
 
 const $ = (id) => document.getElementById(id);
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);
@@ -100,3 +101,6 @@ if (sharing) {
   saved.sendWaiting();
   menu.initTracking();
 }
+
+// Ярлик з іконки (./?go=…) спрацьовує, коли все вже готове, як і натиск кнопки.
+runShortcut();

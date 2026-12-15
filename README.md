@@ -55,6 +55,8 @@ node scripts/stamp-sw.mjs
 
 Щогодини [.github/workflows/health.yml](.github/workflows/health.yml) перевіряє, чи відкривається сайт і чи відповідає сервер бази; якщо ні, GitHub надсилає листа.
 
+Сторінки трас у `roads/` будує `scripts/build-pages.mjs`; населені пункти вздовж кожної траси рахує `scripts/build-places.mjs` і зберігає в `data/places.json`.
+
 Щопонеділка стовпчики оновлює [.github/workflows/data.yml](.github/workflows/data.yml); запустити раніше можна кнопкою «Run workflow» на вкладці Actions. Дороги він оновлює, лише якщо публічний сервер OpenStreetMap впорається з великими запитами, інакше лишає попередні. Зміни потрапляють на сайт, лише якщо дані не поменшали підозріло (`scripts/check-data.mjs`) і пройшли тести. Тому перед своїми змінами зробіть `git pull`. Оновити вручну:
 
 ```powershell

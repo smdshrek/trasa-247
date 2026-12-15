@@ -46,7 +46,7 @@ ${body}
 </html>
 `;
 
-function roadPage({ ref, name, kms }, branches) {
+function roadPage({ ref, name, kms, places }, branches) {
   const title = `Траса ${ref}${name ? `: ${name}` : ''} | кілометрові стовпчики`;
   const description = `${CATEGORIES[ref[0]][1]} ${ref}${name ? ` ${name}` : ''}. Дізнайтеся, на якому кілометрі ви зараз, або знайдіть точку за кілометром.`;
   const link = (km) => `../${kmHash(ref, km)}`;
@@ -58,6 +58,14 @@ ${kms.map((km) => `      <li><a href="${link(km)}">${String(km).replace('.', ','
     </ul>`
     : `    <h2>Відомих стовпчиків ще немає</h2>
     <p>Якщо ви їдете цією трасою, позначте стовпчик у застосунку: кнопка «Біля стовпчика».</p>`;
+  const along = places.length
+    ? `
+    <h2>Населені пункти вздовж траси: ${places.length}</h2>
+    <p>У порядку вздовж дороги, міста й селища виділені.</p>
+    <ul class="places">
+${places.map(([place, town]) => `      <li>${town ? `<strong>${escape(place)}</strong>` : escape(place)}</li>`).join('\n')}
+    </ul>`
+    : '';
   const related = branches.length
     ? `
     <h2>Відгалуження та під’їзди</h2>
@@ -69,7 +77,7 @@ ${branches.map(item).join('\n')}
     <h1>Траса ${ref}</h1>
 ${name ? `    <p class="name">${escape(name)}</p>\n` : ''}    <p>${CATEGORIES[ref[0]][1]}.</p>
     <p><a class="button" href="../${roadHash(ref)}">Показати трасу на карті</a></p>
-${posts}${related}
+${posts}${along}${related}
     <h2>Зупинилися на цій трасі?</h2>
     <p>Відкрийте <a href="../">застосунок</a> й натисніть «Де я зараз?»: він назве кілометр, якщо поруч є відомі стовпчики, і дасть скопіювати координати для рятувальників чи евакуатора.</p>`;
   return page({ title, description, url: `${SITE}/roads/${slug(ref)}.html`, body });
@@ -97,13 +105,14 @@ ${groups}`,
 // Усі сторінки як «шлях → вміст», щоб тест міг звірити їх із файлами на диску.
 export async function buildPages() {
   const read = async (name) => JSON.parse(await readFile(new URL(`data/${name}`, root), 'utf8'));
-  const [{ roads }, { names }, { posts }] = await Promise.all([read('roads.json'), read('catalog.json'), read('posts.json')]);
+  const [{ roads }, { names }, { posts }, { roads: places }] = await Promise.all(['roads.json', 'catalog.json', 'posts.json', 'places.json'].map(read));
   const list = Object.keys(roads)
     .filter((ref) => ref[0] in CATEGORIES)
     .sort(byRef)
     .map((ref) => ({
       ref,
       name: names[ref] ?? '',
+      places: places[ref] ?? [],
       kms: [...new Set(posts.filter((p) => p.ref === ref).map((p) => Math.round(p.km * 10) / 10))].sort((a, b) => a - b),
     }));
   const pages = new Map(list.map((road) => [

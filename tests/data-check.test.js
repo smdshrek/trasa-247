@@ -7,6 +7,7 @@ const data = (posts, roads, date = '2026-01-01') => ({
   'roads.json': { date, roads: Object.fromEntries(Array.from({ length: roads }, (_, i) => [`Т-${i}`, [[1, 2, 3, 4]]])) },
   'roads-local.json': { date, roads: { 'О-01-01-01': [[1, 2]] } },
   'catalog.json': { date, names: { 'М-06': 'Київ – Чоп' } },
+  'places.json': { date, roads: { 'М-06': [['Київ', 1]] } },
 });
 
 test('невеликі зміни проходять, а обрізані дані ні', () => {

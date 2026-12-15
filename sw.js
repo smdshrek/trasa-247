@@ -2,7 +2,7 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-fb5d832a7b';
+const CACHE = 'trasa247-f76e7e8faa';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'css/style.css', 'js/app.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
@@ -12,7 +12,7 @@ const SHELL = [
 // завантажує лише ті файли, що змінилися. Відбитки вписує stamp-sw.mjs.
 const DATA_CACHE = 'trasa247data';
 const DATA = {
-  'data/posts.json': '5824b08e66',
+  'data/posts.json': '655ba5a9dc',
   'data/roads.json': '3fd0562fbd',
   'data/roads-local.json': 'c22e3bfa7f',
   'data/catalog.json': '973bd96778',

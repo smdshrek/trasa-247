@@ -35,7 +35,14 @@ const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;',
 const byRef = (a, b) => a.localeCompare(b, 'uk', { numeric: true });
 export const slug = (ref) => roadHash(ref).slice(1).toLowerCase();
 
-const page = ({ title, description, url, body }) => `<!doctype html>
+// Хлібні крихти для пошуковиків: JSON-LD не виконується, тож політика CSP його не блокує.
+const breadcrumbs = (items) => `  <script type="application/ld+json">${JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: items.map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })),
+}).replaceAll('<', '\\u003c')}</script>\n`;
+
+const page = ({ title, description, url, body, crumbs }) => `<!doctype html>
 <html lang="uk">
 <head>
   <meta charset="utf-8">
@@ -52,7 +59,7 @@ const page = ({ title, description, url, body }) => `<!doctype html>
   <meta name="theme-color" content="#0b5d3b">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="road.css">
-</head>
+${breadcrumbs(crumbs)}</head>
 <body>
   <header><a href="../">Траса 247</a><a href="tel:112" class="sos">112</a></header>
   <main>
@@ -63,7 +70,7 @@ ${body}
 </html>
 `;
 
-function roadPage({ ref, name, kms, places }, branches) {
+function roadPage({ ref, name, kms, places }, branches, { parent, prev, next }) {
   const title = `Траса ${ref}${name ? `: ${name}` : ''} | кілометрові стовпчики`;
   const description = `${CATEGORIES[ref[0]][1]} ${ref}${name ? ` ${name}` : ''}. Дізнайтеся, на якому кілометрі ви зараз, або знайдіть точку за кілометром.`;
   const link = (km) => `../${kmHash(ref, km)}`;
@@ -94,14 +101,23 @@ ${places.map(placeItem).join('\n')}
 ${branches.map(item).join('\n')}
     </ul>`
     : '';
+  const neighbours = [prev, next].filter(Boolean);
+  const nearby = parent || neighbours.length
+    ? `
+    <h2>Інші траси</h2>
+    <ul class="roads">
+${[parent, ...neighbours].filter(Boolean).map(item).join('\n')}
+    </ul>`
+    : '';
   const body = `    <p class="crumbs"><a href="./">Усі траси</a></p>
     <h1>Траса ${ref}</h1>
 ${name ? `    <p class="name">${escape(name)}</p>\n` : ''}    <p>${CATEGORIES[ref[0]][1]}.</p>
     <p><a class="button" href="../${roadHash(ref)}">Показати трасу на карті</a></p>
-${posts}${along}${related}
+${posts}${along}${related}${nearby}
     <h2>Зупинилися на цій трасі?</h2>
     <p>Відкрийте <a href="../">застосунок</a> й натисніть «Де я зараз?»: він назве кілометр, якщо поруч є відомі стовпчики, і дасть скопіювати координати для рятувальників чи евакуатора.</p>`;
-  return page({ title, description, url: `${SITE}/roads/${slug(ref)}.html`, body });
+  const url = `${SITE}/roads/${slug(ref)}.html`;
+  return page({ title, description, url, body, crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`], [`Траса ${ref}`, url]] });
 }
 
 const item = ({ ref, name }) => `      <li><a href="${slug(ref)}.html"><strong>${ref}</strong>${name ? ` ${escape(name)}` : ''}</a></li>`;
@@ -117,6 +133,7 @@ ${list.filter((road) => road.ref[0] === letter).map(item).join('\n')}
     title: 'Траси України: кілометрові стовпчики | Траса 247',
     description: 'Список трас України державного значення (М, Н, Р, Т) з відомими кілометровими стовпчиками.',
     url: `${SITE}/roads/`,
+    crumbs: [['Траса 247', `${SITE}/`], ['Усі траси', `${SITE}/roads/`]],
     body: `    <h1>Траси України</h1>
     <p>Дороги державного значення. Місцеві дороги (О, С) шукайте в <a href="../">застосунку</a>.</p>
 ${groups}`,
@@ -140,11 +157,17 @@ async function render() {
       places: withKm(places[ref] ?? [], roads[ref], posts.filter((p) => p.ref === ref)),
       kms: [...new Set(posts.filter((p) => p.ref === ref).map((p) => Math.round(p.km * 10) / 10))].sort((a, b) => a - b),
     }));
-  const pages = new Map(list.map((road) => [
-    `roads/${slug(road.ref)}.html`,
-    // У відгалуження номер довший на дві цифри: М-06-01 належить до М-06.
-    roadPage(road, 'МНР'.includes(road.ref[0]) && road.ref.length === 4 ? list.filter((r) => r.ref.startsWith(`${road.ref}-`)) : []),
-  ]));
+  const pages = new Map(list.map((road) => {
+    // Сусіди за номером у межах одного класу трас (М, Н, Р, Т), а відгалуження посилається на головну трасу.
+    const same = list.filter((r) => r.ref[0] === road.ref[0] && r.ref.length === road.ref.length);
+    const at = same.indexOf(road);
+    const parent = list.find((r) => road.ref.length > 4 && r.ref === road.ref.slice(0, 4));
+    return [
+      `roads/${slug(road.ref)}.html`,
+      // У відгалуження номер довший на дві цифри: М-06-01 належить до М-06.
+      roadPage(road, 'МНР'.includes(road.ref[0]) && road.ref.length === 4 ? list.filter((r) => r.ref.startsWith(`${road.ref}-`)) : [], { parent, prev: same[at - 1], next: same[at + 1] }),
+    ];
+  }));
   pages.set('roads/index.html', indexPage(list));
   const urls = [`${SITE}/`, `${SITE}/privacy.html`, `${SITE}/roads/`, ...list.map((r) => `${SITE}/roads/${slug(r.ref)}.html`)];
   pages.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>

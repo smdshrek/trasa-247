@@ -1,4 +1,6 @@
 .claude/
 node_modules/
-# Цілий файл офлайн-карти завеликий для git: у репозиторії лежать його частини в data/map/.
+# Офлайн-карта (близько 370 МБ) лежить поза git: на сервері в ~/trasa247/map, див. server/README.md.
 data/map.pmtiles
+data/map/*
+!data/map/.gitkeep

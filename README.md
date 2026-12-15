@@ -77,15 +77,16 @@ node scripts/stamp-sw.mjs
 
 ## Офлайн-карта
 
-У репозиторії карта (близько 370 МБ) лежить частинами в `data/map/`. Щоб зібрати новішу, потрібна програма [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) і дата свіжої збірки з `build.protomaps.com`:
+Карта (близько 370 МБ) лежить частинами на сервері в `~/trasa247/map` і віддається за адресою `/data/map/`, а в git її немає: у `data/map/` лише `.gitkeep`, а зібрані частини ігноруються. Щоб зібрати й викласти новішу, потрібна програма [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) і дата свіжої збірки з `build.protomaps.com`:
 
 ```
 node scripts/outline.mjs outline.geojson
 pmtiles extract https://build.protomaps.com/РРРРММДД.pmtiles data/map.pmtiles --region=outline.geojson --maxzoom=12
 node scripts/split-map.mjs
+scp data/map/* deploy@сервер:trasa247/map/
 ```
 
-Застосунок завантажує частини кнопкою й читає карту зі сховища пристрою, тому сервер не мусить підтримувати часткові запити. Карта: © OpenStreetMap contributors (ODbL), збірка Protomaps.
+У `index.json` записано розмір карти: пристрої з уже збереженою копією побачать зміну розміру. Застосунок завантажує частини кнопкою й читає карту зі сховища пристрою, тому сервер не мусить підтримувати часткові запити. Карта: © OpenStreetMap contributors (ODbL), збірка Protomaps.
 
 ## Обмеження
 

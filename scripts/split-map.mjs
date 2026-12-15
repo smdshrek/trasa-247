@@ -1,5 +1,5 @@
-// Ріже data/map.pmtiles на частини в data/map/: GitHub не приймає файли понад 100 МБ,
-// а браузеру зручніше зберігати карту невеликими шматками.
+// Ріже data/map.pmtiles на частини в data/map/: браузеру зручніше зберігати карту невеликими шматками.
+// Частини не потрапляють у git: їх завантажують на сервер у ~/trasa247/map (див. README).
 // Запуск: node scripts/split-map.mjs
 import { open, mkdir, rm, writeFile } from 'node:fs/promises';
 
@@ -8,8 +8,10 @@ const dir = new URL('../data/map/', import.meta.url);
 
 const source = await open(new URL('../data/map.pmtiles', import.meta.url));
 const { size } = await source.stat();
+// .gitkeep лишається в теці: сервер підключає карту до неї, і тека мусить існувати завжди.
 await rm(dir, { recursive: true, force: true });
 await mkdir(dir);
+await writeFile(new URL('.gitkeep', dir), '');
 
 const buffer = Buffer.alloc(PART);
 let parts = 0;

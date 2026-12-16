@@ -1,5 +1,6 @@
 // «Де я зараз?»: траса й кілометр у місці людини або в точці, якої торкнулися на карті.
 import { loadNear } from './shared.js';
+import { addressAt } from './geocode.js';
 import { nearestPost } from './data.js';
 import { track } from './visit.js';
 import { estimate } from './estimate.js';
@@ -10,12 +11,23 @@ const $ = (id) => document.getElementById(id);
 
 // result: відповідь у панелі, section: стовпчики траси на карті.
 export function initLocate({ map, setSheet, result, section }) {
-  const { show, pin, run, showPost, offerReport, offerLink } = result;
+  const { pin, run, showPost, offerReport, offerLink, addDetails } = result;
   const { ribbon, hideSection, showRibbon } = section;
+
+  // Номер останнього показу: щоб дописати адресу до відповіді про це місце, а не до наступної.
+  let lastShown = 0;
+  const show = (...args) => (lastShown = result.show(...args));
 
   // gps: є лише коли position це справжнє місце людини, а не дотик по карті.
   function whereAmI(position, gps) {
     show(tt('locate.searching'));
+    // Адресу питаємо одразу, паралельно з розрахунком траси, і дописуємо, коли відповідь уже показана.
+    const address = addressAt(position);
+    const withAddress = (apply) => () => {
+      apply();
+      const id = lastShown;
+      address.then((place) => place && addDetails(tt('locate.address', { address: place }), id));
+    };
     run(async () => {
       const { ref, found } = await estimate(position);
       if (gps) track({ ...position, ref, km: found?.km ?? null, accuracy: gps.accuracy, mode: 'locate' });
@@ -23,15 +35,15 @@ export function initLocate({ map, setSheet, result, section }) {
         await loadNear(position);
         // Далекий стовпчик іншої дороги лише збиває з пантелику, надто в місті.
         const apply = offRoad(position, await nearestPost(position, 500));
-        return () => {
+        return withAddress(() => {
           // Стрічка попередньої траси тут уже не про це місце. Після дотику по карті
           // позначки лишаємо: людина могла просто не влучити в дорогу.
           if (gps) hideSection();
           else ribbon.car(null);
           apply();
-        };
+        });
       }
-      return () => {
+      return withAddress(() => {
         // Стрічка іншої траси не повинна стояти під відповіддю про цю.
         if (section.current()?.ref !== ref) hideSection();
         setSheet('mid');
@@ -57,7 +69,7 @@ export function initLocate({ map, setSheet, result, section }) {
         offerReport(ref, found.post, sourceOf(found.post));
         if (found.sure) offerLink(ref, found.km);
         showRibbon(ref, found.km, true);
-      };
+      });
     });
   }
 

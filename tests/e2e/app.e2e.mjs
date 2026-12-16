@@ -65,6 +65,67 @@ test('пошук за назвою міста показує його на ка�
   await context.close();
 });
 
+// Сервер адрес: відповідає на /geocode й /reverse, решту віддає порожньою.
+function addressServer() {
+  const asked = [];
+  const cors = { 'access-control-allow-origin': '*' };
+  const json = (route, data, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(data) });
+  const handler = (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.pathname + url.search);
+    if (url.pathname === '/geocode') {
+      return json(route, { results: [{ title: 'вулиця Хрещатик, 22', detail: 'Київ', lat: 50.4474, lon: 30.5221, kind: 'house', zoom: 18 }] });
+    }
+    if (url.pathname === '/reverse') return json(route, { place: { title: 'вулиця Шевченка, 5', detail: 'Бориспіль', lat: 50.385, lon: 30.79, kind: 'house', zoom: 18 } });
+    if (url.pathname === '/posts') return json(route, { posts: [] });
+    if (url.pathname === '/config') return json(route, {});
+    return json(route, {}, 404);
+  };
+  return { asked, handler };
+}
+
+test('адресу (вулиця, будинок) шукає сервер: список з’являється після паузи в наборі, вибір показує будинок на карті', async () => {
+  const server = addressServer();
+  const { page, context, errors } = await openPage(browser, site.url, { api: server.handler });
+  await page.fill('#road', 'Київ, Хрещатик 22');
+  await page.locator('#road-list li', { hasText: 'вулиця Хрещатик, 22' }).waitFor();
+  const geocoded = server.asked.filter((q) => q.startsWith('/geocode'));
+  assert.equal(geocoded.length, 1);
+  const query = new URL(geocoded[0], 'http://x').searchParams;
+  assert.equal(query.get('q'), 'Київ, Хрещатик 22');
+  assert.match(query.get('lat'), /^\d+\.\d$/);
+  await page.locator('#road-list li', { hasText: 'вулиця Хрещатик, 22' }).click();
+  await result(page).filter({ hasText: 'вулиця Хрещатик, 22' }).waitFor();
+  assert.match(await result(page).innerText(), /Київ/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Enter у полі з адресою веде на найкращий збіг, а без відповіді сервера лишається звичайне повідомлення', async () => {
+  const server = addressServer();
+  const first = await openPage(browser, site.url, { api: server.handler });
+  await first.page.fill('#road', 'Хрещатик 22 Київ');
+  await first.page.press('#road', 'Enter');
+  await result(first.page).filter({ hasText: 'вулиця Хрещатик, 22' }).waitFor();
+  await first.context.close();
+  // Сервер недосяжний: нічого не знайдено, але застосунок пояснює, що робити.
+  const second = await openPage(browser, site.url);
+  await second.page.fill('#road', 'Хрещатик 22 Київ');
+  await second.page.press('#road', 'Enter');
+  await result(second.page).filter({ hasText: 'Адреси зараз не знайти' }).waitFor();
+  await second.context.close();
+});
+
+test('після «Де я зараз?» під відповіддю з’являється адреса місця', async () => {
+  const server = addressServer();
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await page.click('#locate');
+  await result(page).filter({ hasText: 'Місце: вулиця Шевченка, 5, Бориспіль' }).waitFor();
+  assert.ok(server.asked.some((q) => q.startsWith('/reverse?')));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('згода ділитися місцем питається не одразу, а після першого запиту місця', async () => {
   const server = fakeServer();
   const { page, context } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
@@ -401,7 +462,7 @@ test('?lang=en: інтерфейс англійською, пошук «M-06 26�
   assert.match(await page.title(), /^Trasa/);
   assert.equal(await page.getAttribute('meta[name=description]', 'content'), 'Find out which kilometre of a Ukrainian road you are on, or find a point by road number and kilometre.');
   assert.equal(await page.locator('.bar').innerText(), 'Drive\nAt a km post\nMark\nMore');
-  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Road or town');
+  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Road, town or address');
   // Біля М-06, 26 км відомих стовпчиків немає (вони починаються з 573 км): відповідь чесна, англійською.
   await search(page, 'M-06', '26');
   await page.locator('#result-title', { hasText: 'М-06, km 26: could not pinpoint' }).waitFor();
@@ -431,7 +492,7 @@ test('англійська за мовою браузера; перемикач 
   await menu.locator('h2', { hasText: 'Ще' }).waitFor();
   assert.equal(await page.getAttribute('html', 'lang'), 'uk');
   assert.equal(await page.locator('#locate').innerText(), 'Де я зараз?');
-  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Траса або місто');
+  assert.equal(await page.getAttribute('#road', 'placeholder'), 'Траса, місто або адреса');
   assert.equal(await menu.getByRole('button', { name: 'Українська' }).getAttribute('aria-pressed'), 'true');
   await page.reload();
   await page.locator('#locate', { hasText: 'Де я зараз?' }).waitFor();

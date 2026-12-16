@@ -9,6 +9,7 @@
 // Статистика відвідувань: visits.js, сторінка власника: admin-page.js.
 
 import { adminPage } from './admin-page.js';
+import { Busy, makeGeocoder } from './geocode.js';
 import { NEW_VISITORS_PER_ADDRESS, NEW_VISITORS_PER_DAY, POINTS_PER_DAY, forgetDevice, forgetUser, forgetVisitor, listVisitors, record, stats, visitorHistory } from './visits.js';
 
 const NEAR_ROAD = 40000; // м: стовпчики траси біля місця
@@ -23,7 +24,7 @@ const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
 // photo і photos: нові фото з адреси та від усіх разом; view: перегляди фото з адреси.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400 };
 // Фото стовпчика лише як доказ числа: клієнт зменшує його до JPEG близько 200 КБ.
 const PHOTO_BYTES = 400 * 1024;
 const PHOTO_BASE64 = Math.ceil(PHOTO_BYTES / 3) * 4;
@@ -35,6 +36,30 @@ const LOGIN_SECONDS = 600; // стільки є на сторінку Google
 const GRANT_SECONDS = 120; // стільки живе одноразовий код після повернення
 
 const REF = /^([МНР]-\d\d(-\d\d)?|[ТОС]-\d\d-\d\d(-\d\d)?)$/;
+
+// Пошук адрес і назва місця: запити людини йдуть до Nominatim через нас (geocode.js), нічого не зберігаючи.
+const geocoder = makeGeocoder();
+
+async function geocode(url, env) {
+  const coder = env.geocoder ?? geocoder;
+  const lang = url.searchParams.get('lang') ?? 'uk';
+  try {
+    if (url.pathname === '/geocode') {
+      const q = url.searchParams.get('q') ?? '';
+      if (q.length > 200) return json({ error: 'Запит задовгий.' }, 400);
+      const lat = number(url.searchParams.get('lat'), -90, 90);
+      const lon = number(url.searchParams.get('lon'), -180, 180);
+      return json({ results: await coder.search(q, { lang, near: lat !== null && lon !== null ? { lat, lon } : null }) });
+    }
+    const lat = number(url.searchParams.get('lat'), -90, 90);
+    const lon = number(url.searchParams.get('lon'), -180, 180);
+    if (lat === null || lon === null) return json({ error: 'Потрібні lat і lon.' }, 400);
+    return json({ place: await coder.reverse({ lat, lon }, { lang }) });
+  } catch (error) {
+    // Адрес запиту й координат у журнал не потрапляє.
+    return json({ error: error instanceof Busy ? 'Сервіс адрес зайнятий, спробуйте за хвилину.' : 'Сервіс адрес не відповів.' }, error instanceof Busy ? 503 : 502);
+  }
+}
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -710,7 +735,8 @@ export default {
       const report = url.pathname === '/reports';
       const feedback = url.pathname === '/feedback';
       const photo = url.pathname === '/posts/photo';
-      if (url.pathname !== '/posts' && !report && !feedback && !photo) return json({ error: 'Немає такої сторінки.' }, 404);
+      const geo = url.pathname === '/geocode' || url.pathname === '/reverse';
+      if (url.pathname !== '/posts' && !report && !feedback && !photo && !geo) return json({ error: 'Немає такої сторінки.' }, 404);
 
       // Браузер завжди повідомляє, з якого сайту запит. Це не захист від програм, а бар’єр від чужих сайтів.
       const origin = request.headers.get('origin');
@@ -720,12 +746,14 @@ export default {
         return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
       }
       if (request.method !== 'POST' && (report || feedback || request.method !== 'GET')) return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      if (photo && request.method !== 'GET') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : request.method === 'GET' ? 'read' : 'write';
+      if ((photo || geo) && request.method !== 'GET') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
+      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : geo ? 'geo' : request.method === 'GET' ? 'read' : 'write';
       if (!(await allow(request, env, kind))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
 
       let response;
-      if (photo) {
+      if (geo) {
+        response = await geocode(url, env);
+      } else if (photo) {
         response = await readPhoto(url, env);
       } else if (feedback) {
         response = await addFeedback(await readBody(request), env, await sender(request, env));

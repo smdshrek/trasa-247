@@ -75,7 +75,7 @@ export default {
   'post.toNext': '{m} m to km post {post}',
 
   // Search
-  'search.placeholder': 'Road or town',
+  'search.placeholder': 'Road, town or address',
   'search.km': 'Kilometre',
   'search.submit': 'Search',
   'search.posts': {
@@ -88,6 +88,12 @@ export default {
   'search.placeNear': 'town or village · near {ref}',
   'search.placeHint': '{ref} passes nearby. Enter its number and a kilometre to find a point on the road.',
   'search.placeHintPlain': 'To find a point on a road, enter the road number and a kilometre.',
+  'search.addressSearching': 'Looking up the address…',
+  'search.addressNone': 'No such address found',
+  'search.addressFailed': 'Cannot look up addresses right now',
+  'search.addressExample': 'Try: town, street, house number. For example: Lviv, Shevchenka 5. Address search needs a connection.',
+  'search.addressOnRoad': 'This is on {ref}, about km {km}.',
+  'search.addressNearPost': 'Nearest road: {ref}, km {km} post ({distance} km away).',
   'search.searching': 'Searching {ref}, km {km}…',
   'search.noPosts': 'There are no known km posts on this road.',
   'search.byOwn': 'Based on the km post you recorded.',
@@ -116,6 +122,7 @@ export default {
   'locate.onlyOne': 'Only km post {km} is known ({distance} km away), so the counting direction is unknown.',
   'locate.orNote': 'Or km {alt}: direction unknown',
   'locate.offRoad': 'You are not on a numbered road',
+  'locate.address': 'Place: {address}.',
   'locate.noRoad': 'No numbered road within 150 m. There is no kilometre here.',
   'locate.nearPost': 'Nearby: km post {ref}, km {km} ({distance} km in a straight line)',
   'locate.otherRoad': 'No numbered road within 150 m. That km post is on another road.',

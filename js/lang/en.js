@@ -261,7 +261,7 @@ export default {
   'account.forgetSure': 'Really delete?',
   'account.signedIn': 'You are signed in.',
   'account.invite': 'Sign in so your km posts are credited to you.',
-  'account.info': '{email}: {status}. Approved {approved}, rejected {rejected}, pending {pending}.',
+  'account.info': 'Status: {status}. Approved {approved}, rejected {rejected}, pending {pending}.',
   'account.trusted': 'trusted, your km posts are approved automatically',
   'account.blocked': 'sending is turned off',
   'account.normal': 'km posts are reviewed by the owner',

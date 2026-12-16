@@ -59,7 +59,7 @@ export function initMenu() {
     try {
       const me = await account();
       const status = STATUSES.includes(me.status) ? t(`account.${me.status}`) : me.status;
-      $('account-text').textContent = t('account.info', { email: me.email, status, approved: me.approved, rejected: me.rejected, pending: me.pending });
+      $('account-text').textContent = t('account.info', { status, approved: me.approved, rejected: me.rejected, pending: me.pending });
     } catch {
       if (!signedIn()) renderAccount();
     }

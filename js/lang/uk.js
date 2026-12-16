@@ -259,7 +259,7 @@ export default {
   'account.forgetSure': 'Точно видалити?',
   'account.signedIn': 'Ви увійшли.',
   'account.invite': 'Увійдіть, щоб ваші стовпчики враховувалися за вами.',
-  'account.info': '{email}: {status}. Схвалено {approved}, відхилено {rejected}, чекає {pending}.',
+  'account.info': 'Статус: {status}. Схвалено {approved}, відхилено {rejected}, чекає {pending}.',
   'account.trusted': 'довірений, стовпчики схвалюються самі',
   'account.blocked': 'надсилання вимкнене',
   'account.normal': 'стовпчики перевіряє власник',

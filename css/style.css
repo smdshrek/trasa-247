@@ -418,6 +418,8 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 }
 
 /* Згода поділитися стовпчиком займає весь рядок форми. */
+#mark .mark-step { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#mark .mark-step button { min-height: 52px; font-size: 1.3rem; }
 #mark .share { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 44px; }
 #mark .share input { width: 22px; min-height: 22px; flex: none; }
 #mark .share[hidden] { display: none; }

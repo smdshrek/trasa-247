@@ -140,6 +140,7 @@ export default {
 
   // Recording a km post
   'mark.number': 'Number on the post',
+  'mark.guess': 'The number is filled in from the estimate. Check it against the post and correct it if it differs.',
   'mark.share': 'Add to the shared database (everyone sees it after review)',
   'mark.addPhoto': 'Add a photo (optional)',
   'mark.photoThumb': 'Chosen photo of the km post',

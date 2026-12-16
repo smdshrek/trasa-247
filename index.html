@@ -80,6 +80,11 @@
       <form id="mark" novalidate hidden>
         <label><span data-i18n="common.road">Траса</span> <input id="mark-road" placeholder="М-06" autocomplete="off"></label>
         <label><span data-i18n="mark.number">Число на стовпчику</span> <input id="mark-km" inputmode="decimal" autocomplete="off"></label>
+        <div class="mark-step">
+          <button id="mark-less" type="button" class="outline" aria-label="На один менше" data-i18n-aria-label="drive.less">−1</button>
+          <button id="mark-more" type="button" class="outline" aria-label="На один більше" data-i18n-aria-label="drive.more">+1</button>
+        </div>
+        <p id="mark-guess" class="hint" role="status" data-i18n="mark.guess" hidden>Число підставлено за розрахунком. Звірте зі стовпчиком і виправте, якщо там інше.</p>
         <label id="mark-share-row" class="share" hidden><input id="mark-share" type="checkbox"> <span data-i18n="mark.share">Додати в спільну базу (побачать усі після перевірки)</span></label>
         <div id="mark-photo" class="photo" hidden>
           <input id="mark-photo-file" type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true">

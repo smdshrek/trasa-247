@@ -26,6 +26,16 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
   $('mark-km').addEventListener('input', resetSave);
   $('mark-road').addEventListener('input', resetSave);
 
+  // «−1» і «+1»: підказка часто хибить на один стовпчик, а набирати число на зупинці незручно.
+  function step(by) {
+    const value = parseFloat($('mark-km').value.replace(',', '.'));
+    if (!Number.isFinite(value)) return $('mark-km').focus();
+    $('mark-km').value = String(Math.max(0, Math.round(value) + by));
+    resetSave();
+  }
+  $('mark-less').addEventListener('click', () => step(-1));
+  $('mark-more').addEventListener('click', () => step(1));
+
   // Фото до стовпчика: лише для спільної бази й лише якщо людина сама його вибрала.
   // Тримаємо вже перекодоване (JPEG без EXIF), тож мініатюра показує саме те, що піде на сервер.
   let photo = null;
@@ -90,12 +100,17 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
       pin(position, t('mark.newPost'), true);
       // У режимі карти номер траси лишається з попереднього разу, якщо тут його не видно.
       $('mark-road').value = ref ?? (extra.via === 'map' ? $('mark-road').value : '');
-      $('mark-km').value = '';
+      // Упевнений розрахунок підставляємо одразу: лишається звірити зі стовпчиком і зберегти.
+      const guess = found?.sure ? String(Math.round(found.km)) : '';
+      $('mark-km').value = guess;
+      $('mark-guess').hidden = !guess;
       $('mark').hidden = false;
       renderPhotoRow();
       setSheet('mid');
       show(title, details);
-      $('mark-km').focus();
+      // Клавіатуру відкриваємо лише коли числа немає.
+      if (guess) $('mark-save').focus();
+      else $('mark-km').focus();
     } catch (error) {
       show(tt('common.failed'), error.message);
     }

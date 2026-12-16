@@ -1,25 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanQuery, shape, dedupe, makeGeocoder } from '../server/geocode.js';
+import { cleanQuery, shape, shapePhoton, dedupe, makeGeocoder } from '../server/geocode.js';
 import worker from '../server/worker.js';
 import { localDb } from '../server/local.mjs';
 
-test('скорочення з адреси прибираються, зайві коми й пробіли теж', () => {
-  assert.equal(cleanQuery('вул. Шевченка 5, м. Львів'), 'Шевченка 5, Львів');
-  assert.equal(cleanQuery('  Київ,  просп. Перемоги буд. 22а ,'), 'Київ, Перемоги 22а');
-  assert.equal(cleanQuery('вул.Шевченка 5'), 'Шевченка 5');
+test('скорочення типів вулиць розгортаються, а зайві слова, коми й пробіли прибираються', () => {
+  assert.equal(cleanQuery('вул. Шевченка 5, м. Львів'), 'вулиця Шевченка 5, Львів');
+  assert.equal(cleanQuery('  Київ,  просп. Перемоги буд. 22а ,'), 'Київ, проспект Перемоги 22а');
+  assert.equal(cleanQuery('вул.Шевченка 5'), 'вулиця Шевченка 5');
+  assert.equal(cleanQuery('Київ, пров. Тихий 3'), 'Київ, провулок Тихий 3');
+  assert.equal(cleanQuery('пл. Ринок 1, Львів'), 'площа Ринок 1, Львів');
+  assert.equal(cleanQuery('бульв. Лесі Українки, Київ'), 'бульвар Лесі Українки, Київ');
+  assert.equal(cleanQuery('б-р Шевченка 10'), 'бульвар Шевченка 10');
+  assert.equal(cleanQuery('наб. Дніпровська'), 'набережна Дніпровська');
+  assert.equal(cleanQuery('Андріївський узв. 2'), 'Андріївський узвіз 2');
+  assert.equal(cleanQuery('Харківське ш. 5'), 'Харківське шосе 5');
+  assert.equal(cleanQuery('пр-т Науки 1'), 'проспект Науки 1');
+  assert.equal(cleanQuery('вул Лісова 7'), 'вулиця Лісова 7');
+  // Повні слова й звичайні слова з тих самих літер не чіпаємо.
   assert.equal(cleanQuery('Площа Ринок 1'), 'Площа Ринок 1');
+  assert.equal(cleanQuery('Алея Героїв, ал 5'), 'Алея Героїв, ал 5');
   assert.equal(cleanQuery('х'.repeat(300)).length, 120);
 });
 
 const house = { lat: '50.4474', lon: '30.5221', category: 'building', addresstype: 'building', name: '', address: { house_number: '22', road: 'вулиця Хрещатик', city: 'Київ', state: 'Київ' } };
 const village = { lat: '49.5', lon: '24.1', category: 'place', type: 'village', addresstype: 'village', name: 'Ольшаниця', address: { village: 'Ольшаниця', county: 'Львівський район', state: 'Львівська область' } };
+const square = { lat: '49.8419', lon: '24.0315', category: 'place', type: 'square', addresstype: 'square', name: 'площа Ринок', address: { square: 'площа Ринок', city: 'Львів', state: 'Львівська область' } };
 const street = { lat: '49.84', lon: '24.03', category: 'highway', type: 'residential', addresstype: 'road', name: 'вулиця Шевченка', address: { road: 'вулиця Шевченка', city: 'Львів', state: 'Львівська область' } };
 
 test('відповідь Nominatim стає зрозумілою адресою', () => {
   assert.deepEqual(shape(house), { title: 'вулиця Хрещатик, 22', detail: 'Київ', lat: 50.4474, lon: 30.5221, kind: 'house', zoom: 18 });
   assert.deepEqual(shape(village), { title: 'Ольшаниця', detail: 'Львівський район, Львівська область', lat: 49.5, lon: 24.1, kind: 'village', zoom: 14 });
   assert.deepEqual(shape(street), { title: 'вулиця Шевченка', detail: 'Львів, Львівська область', lat: 49.84, lon: 24.03, kind: 'street', zoom: 16 });
+  assert.deepEqual(shape(square), { title: 'площа Ринок', detail: 'Львів, Львівська область', lat: 49.8419, lon: 24.0315, kind: 'square', zoom: 17 });
   assert.equal(shape({ lat: 'x', lon: '1' }), null);
   assert.equal(shape({ lat: '1', lon: '2', address: {} }), null);
 });
@@ -55,7 +68,7 @@ test('пошук іде в Nominatim з назвою застосунку й у�
   assert.equal(list[0].title, 'вулиця Хрещатик, 22');
   const { url, headers } = calls[0];
   assert.equal(url.pathname, '/search');
-  assert.equal(url.searchParams.get('q'), 'Хрещатик 22, Київ');
+  assert.equal(url.searchParams.get('q'), 'вулиця Хрещатик 22, Київ');
   assert.equal(url.searchParams.get('countrycodes'), 'ua');
   assert.equal(url.searchParams.get('accept-language'), 'uk');
   assert.equal(url.searchParams.get('viewbox'), '29,51.4,32,49.4');
@@ -98,6 +111,53 @@ test('назва місця за координатами', async () => {
   assert.equal(await lab2.geocoder.reverse({ lat: 0, lon: 0 }), null);
 });
 
+const feature = (properties, lon = 30.52, lat = 50.45) => ({ geometry: { coordinates: [lon, lat] }, properties: { countrycode: 'UA', ...properties } });
+
+test('підказка Photon стає адресою; чужа країна й безіменне відкидаються', () => {
+  assert.deepEqual(shapePhoton(feature({ osm_key: 'highway', osm_value: 'primary', name: 'вулиця Хрещатик', city: 'Київ' })), { title: 'вулиця Хрещатик', detail: 'Київ', lat: 50.45, lon: 30.52, kind: 'street', zoom: 16 });
+  const bank = shapePhoton(feature({ osm_key: 'amenity', osm_value: 'bank', name: 'Таскомбанк', street: 'вулиця Хрещатик', housenumber: '18/2', city: 'Київ' }));
+  assert.equal(bank.title, 'вулиця Хрещатик, 18/2');
+  assert.equal(bank.kind, 'house');
+  const town = shapePhoton(feature({ osm_key: 'place', osm_value: 'town', name: 'Бориспіль', state: 'Київська область' }));
+  assert.deepEqual([town.title, town.detail, town.kind], ['Бориспіль', 'Київська область', 'town']);
+  const place = shapePhoton(feature({ osm_key: 'place', osm_value: 'square', name: 'площа Ринок', city: 'Львів' }));
+  assert.deepEqual([place.title, place.kind], ['площа Ринок', 'square']);
+  assert.equal(shapePhoton(feature({ osm_key: 'place', osm_value: 'town', name: 'Краків', countrycode: 'PL' })), null);
+  assert.equal(shapePhoton(feature({ osm_key: 'highway', osm_value: 'primary' })), null);
+});
+
+test('підказки під час набору йдуть у Photon, а коли він мовчить, у Nominatim', async () => {
+  const hosts = [];
+  const fail = { photon: false };
+  let time = 5_000_000;
+  const geocoder = makeGeocoder({
+    base: 'https://nominatim.example',
+    photon: 'https://photon.example',
+    now: () => time,
+    pause: async (ms) => {
+      time += ms;
+    },
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      hosts.push(parsed.host + parsed.pathname);
+      if (parsed.host === 'photon.example') {
+        if (fail.photon) return { ok: false, status: 503 };
+        assert.equal(parsed.searchParams.get('q'), 'Київ Хрещат');
+        assert.equal(parsed.searchParams.get('lat'), '50.4');
+        return { ok: true, json: async () => ({ features: [feature({ osm_key: 'highway', osm_value: 'primary', name: 'вулиця Хрещатик', city: 'Київ' }), feature({ osm_key: 'highway', osm_value: 'primary', name: 'вулиця Хрещатик', city: 'Київ' })] }) };
+      }
+      return { ok: true, json: async () => [house] };
+    },
+  });
+  const near = { lat: 50.4, lon: 30.5 };
+  const list = await geocoder.suggest('Київ Хрещат', { near });
+  assert.deepEqual(list.map((r) => r.title), ['вулиця Хрещатик']);
+  assert.deepEqual(hosts, ['photon.example/api/']);
+  fail.photon = true;
+  assert.equal((await geocoder.suggest('Київ Хрещатик 2', { near }))[0].title, 'вулиця Хрещатик, 22');
+  assert.deepEqual(hosts.slice(1), ['photon.example/api/', 'nominatim.example/search']);
+});
+
 const SITE = 'https://site.example';
 const newEnv = (geocoder) => ({ DB: localDb(), SALT: 'test', ALLOWED_ORIGIN: SITE, geocoder });
 const call = async (env, path, { origin = SITE, method = 'GET' } = {}) => {
@@ -110,6 +170,7 @@ test('сервер віддає адреси лише своєму сайту й
   const seen = [];
   const env = newEnv({
     search: async (q, options) => (seen.push([q, options]), [shape(house)]),
+    suggest: async () => [{ title: 'підказка', detail: '', lat: 1, lon: 2, kind: 'street', zoom: 16 }],
     reverse: async () => shape(street),
   });
   const ok = await call(env, '/geocode?q=%D0%A5%D1%80%D0%B5%D1%89%D0%B0%D1%82%D0%B8%D0%BA+22&lat=50.4&lon=30.5&lang=uk');
@@ -117,6 +178,7 @@ test('сервер віддає адреси лише своєму сайту й
   assert.equal(ok.data.results[0].title, 'вулиця Хрещатик, 22');
   assert.deepEqual(seen[0][1], { lang: 'uk', near: { lat: 50.4, lon: 30.5 } });
   assert.equal((await call(env, '/reverse?lat=49.84&lon=24.03')).data.place.title, 'вулиця Шевченка');
+  assert.equal((await call(env, '/suggest?q=abcd')).data.results[0].title, 'підказка');
   assert.equal((await call(env, '/reverse?lat=abc&lon=24')).status, 400);
   assert.equal((await call(env, '/geocode?q=abc', { origin: 'https://evil.example' })).status, 403);
   assert.equal((await call(env, '/geocode?q=abc', { method: 'POST' })).status, 405);

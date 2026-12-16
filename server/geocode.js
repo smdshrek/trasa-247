@@ -1,10 +1,13 @@
-// Пошук адрес і назва місця за координатами. Питаємо Nominatim (OpenStreetMap) від імені сервера:
+// Пошук адрес і назва місця за координатами. Питаємо Nominatim і Photon (дані OpenStreetMap) від імені сервера:
 // браузер не звертається до нього сам, тож IP-адреса людини йому невідома, а ми можемо дотримуватися
 // його правил (https://operations.osmfoundation.org/policies/nominatim/): не частіше раза на секунду,
 // з назвою застосунку в User-Agent і з кешем, щоб однакові запити не повторювалися.
 // Тексту запитів і координат не записуємо ніде: кеш лише в пам'яті й живе добу.
 
 const DEFAULT_URL = 'https://nominatim.openstreetmap.org';
+// Photon доповнює останнє слово під час набору, чого Nominatim не вміє. Дані ті самі, з OpenStreetMap.
+const PHOTON_URL = 'https://photon.komoot.io';
+const PHOTON_GAP = 500;
 const AGENT = 'Trasa247/1.0 (https://trasa247.online)';
 const GAP = 1100; // мс між запитами до Nominatim
 const QUEUE = 6; // скільки запитів може чекати; решті відповідаємо «зайнято»
@@ -12,15 +15,26 @@ const TTL = 24 * 3600 * 1000;
 const CACHE = 800;
 const LANGS = ['uk', 'en'];
 
-// Скорочення, які в OpenStreetMap записані повністю («вулиця Шевченка»), а люди пишуть «вул. Шевченка 5».
-const ABBREVIATIONS = /(^|[\s,])(вул|просп|пр-т|пров|бульв|б-р|пл|буд|смт|ул|пер|д)(\.|(?=[\s,]|$))|(^|[\s,])(м|с)\.|(^|[\s,])№/giu;
+// Скорочення, які люди пишуть замість «вулиця», «провулок», «площа» тощо. Розгортаємо їх у повні слова,
+// як вони записані в OpenStreetMap: так провулок не сплутається з вулицею, а Photon, який скорочень не знає, їх розуміє.
+const TYPES = {
+  вул: 'вулиця', ул: 'вулиця', пров: 'провулок', пер: 'провулок', просп: 'проспект', 'пр-т': 'проспект', 'пр-кт': 'проспект',
+  бульв: 'бульвар', 'б-р': 'бульвар', пл: 'площа', наб: 'набережна', туп: 'тупик', узв: 'узвіз', ал: 'алея', ш: 'шосе',
+};
+// Дуже короткі скорочення («ш», «ал») розпізнаємо лише з крапкою, щоб не чіпати звичайні слова.
+const NEEDS_DOT = new Set(['ш', 'ал']);
+// Слова без користі для пошуку («буд.», «смт», «м.», «с.», «№»).
+const NOISE = /(^|[\s,])(буд|смт|д)(\.|(?=[\s,]|$))|(^|[\s,])(м|с)\.|(^|[\s,])№/giu;
+const SHORT = new RegExp(`(^|[\\s,])(${Object.keys(TYPES).join('|')})(\\.|(?=[\\s,]|$))`, 'giu');
 
-// Приводить запис людини до вигляду, який Nominatim розуміє краще: без скорочень, зайвих пробілів і ком.
+// Приводить запис людини до вигляду, який Nominatim і Photon розуміють краще: скорочення розгорнуті,
+// зайві слова, пробіли й коми прибрані.
 export function cleanQuery(text) {
   return String(text ?? '')
     .normalize('NFC')
     .replace(/[“”«»"]/g, ' ')
-    .replace(ABBREVIATIONS, ' ')
+    .replace(SHORT, (match, before, word, dot) => (dot === '.' || !NEEDS_DOT.has(word.toLowerCase()) ? `${before} ${TYPES[word.toLowerCase()]} ` : match))
+    .replace(NOISE, ' ')
     .replace(/\s*,\s*/g, ', ')
     .replace(/(,\s*)+$/, '')
     .replace(/\s+/g, ' ')
@@ -35,7 +49,7 @@ const viewbox = (near) => (near ? `${round(near.lon - 1.5)},${round(near.lat + 1
 
 const SETTLEMENT = ['city', 'town', 'village', 'hamlet', 'isolated_dwelling', 'suburb', 'neighbourhood', 'quarter', 'city_district'];
 // Наскільки наближати карту до результату.
-const ZOOM = { house: 18, poi: 17, street: 16, city: 12, town: 13, village: 14, hamlet: 15, suburb: 14, region: 9 };
+const ZOOM = { house: 18, poi: 17, square: 17, street: 16, city: 12, town: 13, village: 14, hamlet: 15, suburb: 14, region: 9 };
 
 const first = (...values) => values.find((v) => typeof v === 'string' && v.trim())?.trim() ?? '';
 const unique = (list) => list.filter((value, index) => value && list.indexOf(value) === index);
@@ -62,7 +76,7 @@ export function shape(item) {
     title = `${road}, ${a.house_number}`;
     detail = unique([town, district, region]);
   } else if (item.category === 'highway' || (road && !SETTLEMENT.includes(kind) && kind !== 'state' && kind !== 'county' && kind !== 'district')) {
-    type = 'street';
+    type = item.type === 'square' || item.addresstype === 'square' ? 'square' : 'street';
     title = road || first(item.name);
     detail = unique([town, district, region]);
   } else if (SETTLEMENT.includes(kind) || ['city', 'town', 'village', 'hamlet'].includes(item.type)) {
@@ -100,14 +114,50 @@ export function dedupe(list) {
   });
 }
 
+// Відповідь Photon (GeoJSON-об'єкт) у той самий вигляд. Лише Україна: рамка запиту захоплює й сусідів.
+export function shapePhoton(feature) {
+  const p = feature?.properties ?? {};
+  const [lon, lat] = feature?.geometry?.coordinates ?? [];
+  if (p.countrycode !== 'UA' || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const town = first(p.city, p.town, p.village, p.locality, p.district);
+  const region = first(p.state);
+  const county = first(p.county);
+  const key = p.osm_key;
+  const value = p.osm_value;
+  let type;
+  let title;
+  let detail;
+  if (p.housenumber && (p.street || p.name)) {
+    // Будинок, а також заклад за цією адресою: показуємо адресу, назву закладу не виносимо.
+    type = 'house';
+    title = `${first(p.street, p.name)}, ${p.housenumber}`;
+    detail = unique([town, county, region]);
+  } else if (key === 'place' && SETTLEMENT.includes(value)) {
+    type = ['suburb', 'neighbourhood', 'quarter', 'city_district'].includes(value) ? 'suburb' : value;
+    title = first(p.name);
+    detail = unique([town, county, region]);
+  } else if (key === 'highway' || (key === 'place' && value === 'square')) {
+    type = value === 'square' ? 'square' : 'street';
+    title = first(p.name);
+    detail = unique([town, county, region]);
+  } else if (key === 'boundary' || (key === 'place' && ['state', 'county', 'district', 'region', 'municipality'].includes(value))) {
+    type = 'region';
+    title = first(p.name);
+    detail = unique([region]);
+  } else {
+    type = 'poi';
+    title = first(p.name);
+    detail = unique([p.street ? `${p.street}${p.housenumber ? ` ${p.housenumber}` : ''}` : '', town, region]);
+  }
+  if (!title) return null;
+  return { title, detail: detail.filter((part) => part && part !== title).join(', '), lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, kind: type, zoom: ZOOM[type] ?? 14 };
+}
+
 export class Busy extends Error {}
 
-// Окремий екземпляр: у ньому черга, кеш і лічильник часу. fetchImpl і now підміняються в тестах.
-export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = DEFAULT_URL, now = () => Date.now(), pause = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+// Окремий екземпляр: у ньому черги, кеш і лічильник часу. fetchImpl і now підміняються в тестах.
+export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = DEFAULT_URL, photon = PHOTON_URL, now = () => Date.now(), pause = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
   const cache = new Map();
-  let tail = Promise.resolve();
-  let waiting = 0;
-  let last = 0;
 
   const remember = (key, value) => {
     cache.delete(key);
@@ -115,23 +165,30 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
     if (cache.size > CACHE) cache.delete(cache.keys().next().value);
   };
 
-  // Запити до Nominatim йдуть по черзі з інтервалом.
-  function ask(path) {
-    if (waiting >= QUEUE) return Promise.reject(new Busy('Сервіс адрес зайнятий.'));
-    waiting++;
-    const run = tail.then(async () => {
-      const wait = last + GAP - now();
-      if (wait > 0) await pause(wait);
-      last = now();
-      const response = await fetchImpl(`${base}${path}`, { headers: { 'user-agent': AGENT, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error(`Nominatim: ${response.status}`);
-      return response.json();
-    });
-    tail = run.catch(() => {}).then(() => {
-      waiting--;
-    });
-    return run;
+  // Черга до одного сервісу: запити йдуть по одному з інтервалом gap.
+  function queue(host, gap) {
+    let tail = Promise.resolve();
+    let waiting = 0;
+    let last = 0;
+    return (path) => {
+      if (waiting >= QUEUE) return Promise.reject(new Busy('Сервіс адрес зайнятий.'));
+      waiting++;
+      const run = tail.then(async () => {
+        const wait = last + gap - now();
+        if (wait > 0) await pause(wait);
+        last = now();
+        const response = await fetchImpl(`${host}${path}`, { headers: { 'user-agent': AGENT, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error(`Сервіс адрес: ${response.status}`);
+        return response.json();
+      });
+      tail = run.catch(() => {}).then(() => {
+        waiting--;
+      });
+      return run;
+    };
   }
+  const ask = queue(base, GAP);
+  const askPhoton = queue(photon, PHOTON_GAP);
 
   async function cached(key, load) {
     const hit = cache.get(key);
@@ -141,24 +198,51 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
     return value;
   }
 
+  const languageOf = (lang) => (LANGS.includes(lang) ? lang : 'uk');
+
+  // Пошук за текстом: до 7 результатів. near: {lat, lon} наближеного місця людини (необов'язково).
+  const search = (text, { near = null, lang = 'uk' } = {}) => {
+    const q = cleanQuery(text);
+    if (q.length < 3) return Promise.resolve([]);
+    const language = languageOf(lang);
+    const box = viewbox(near);
+    const key = `s|${language}|${box}|${q.toLowerCase()}`;
+    return cached(key, async () => {
+      const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', 'accept-language': language, countrycodes: 'ua', limit: '8', dedupe: '1' });
+      if (box) params.set('viewbox', box);
+      const list = await ask(`/search?${params}`);
+      return dedupe((Array.isArray(list) ? list : []).map(shape).filter(Boolean)).slice(0, 7);
+    });
+  };
+
   return {
-    // Пошук за текстом: до 7 результатів. near: {lat, lon} наближеного місця людини (необов'язково).
-    search: (text, { near = null, lang = 'uk' } = {}) => {
+    search,
+    // Підказки під час набору: Photon доповнює останнє слово («Київ Хрещат» знаходить Хрещатик).
+    // Коли Photon не відповів, питаємо Nominatim: без доповнення слова, але з адресою.
+    suggest: (text, { near = null, lang = 'uk' } = {}) => {
       const q = cleanQuery(text);
       if (q.length < 3) return Promise.resolve([]);
-      const language = LANGS.includes(lang) ? lang : 'uk';
-      const box = viewbox(near);
-      const key = `s|${language}|${box}|${q.toLowerCase()}`;
+      const language = languageOf(lang);
+      const key = `g|${language}|${near ? `${round(near.lat)},${round(near.lon)}` : ''}|${q.toLowerCase()}`;
       return cached(key, async () => {
-        const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', 'accept-language': language, countrycodes: 'ua', limit: '8', dedupe: '1' });
-        if (box) params.set('viewbox', box);
-        const list = await ask(`/search?${params}`);
-        return dedupe((Array.isArray(list) ? list : []).map(shape).filter(Boolean)).slice(0, 7);
+        const params = new URLSearchParams({ q, limit: '12', bbox: '22,44,41,53' });
+        if (language === 'en') params.set('lang', 'en');
+        if (near) {
+          params.set('lat', String(round(near.lat)));
+          params.set('lon', String(round(near.lon)));
+        }
+        try {
+          const data = await askPhoton(`/api/?${params}`);
+          return dedupe((Array.isArray(data?.features) ? data.features : []).map(shapePhoton).filter(Boolean)).slice(0, 7);
+        } catch (error) {
+          if (error instanceof Busy) throw error;
+          return search(text, { near, lang });
+        }
       });
     },
     // Що в цій точці: адреса або найближча вулиця й населений пункт. null, коли нічого немає.
     reverse: ({ lat, lon }, { lang = 'uk' } = {}) => {
-      const language = LANGS.includes(lang) ? lang : 'uk';
+      const language = languageOf(lang);
       const key = `r|${language}|${lat.toFixed(5)}|${lon.toFixed(5)}`;
       return cached(key, async () => {
         const params = new URLSearchParams({ lat: lat.toFixed(5), lon: lon.toFixed(5), format: 'jsonv2', zoom: '18', addressdetails: '1', 'accept-language': language });

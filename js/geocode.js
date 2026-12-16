@@ -30,23 +30,25 @@ async function get(path, params, timeout) {
   return response.json();
 }
 
-// Чи варто шукати це як адресу: дві літери й цифра, кома чи слово від чотирьох літер.
+// Чи варто шукати це як адресу: від трьох знаків і хоча б дві літери підряд.
 export const looksLikeAddress = (text) => {
   const value = text.trim();
-  return value.length >= 3 && /\p{L}{2}/u.test(value) && (value.length >= 4 || /\d/.test(value));
+  return value.length >= 3 && /\p{L}{2}/u.test(value);
 };
 
 // Результати з пам'яті, якщо цей запит уже робили: показуємо одразу.
-export const cachedAddresses = (text, near) => found.get(key(text, near)) ?? null;
-const key = (text, near) => `${lang()}|${near ? `${tenth(near.lat)},${tenth(near.lon)}` : ''}|${text.trim().toLowerCase()}`;
+export const cachedAddresses = (text, near) => found.get(key(text, near, false)) ?? null;
+const key = (text, near, best) => `${best ? 'best' : 'hint'}|${lang()}|${near ? `${tenth(near.lat)},${tenth(near.lon)}` : ''}|${text.trim().toLowerCase()}`;
 
 // { items, failed }: failed, коли відповіді не було (немає зв'язку, ліміт, збій сервера).
-export async function findAddresses(text, near = null) {
-  const id = key(text, near);
+// best: точний пошук за повним текстом (коли людина натиснула «Знайти»); без нього підказки під час набору,
+// які доповнюють останнє слово.
+export async function findAddresses(text, near = null, best = false) {
+  const id = key(text, near, best);
   if (found.has(id)) return { items: found.get(id), failed: false };
   if (!usable()) return { items: [], failed: true };
   try {
-    const data = await get('/geocode', { q: text.trim().slice(0, 120), lang: lang(), ...(near && { lat: tenth(near.lat), lon: tenth(near.lon) }) }, 9000);
+    const data = await get(best ? '/geocode' : '/suggest', { q: text.trim().slice(0, 120), lang: lang(), ...(near && { lat: tenth(near.lat), lon: tenth(near.lon) }) }, 9000);
     const items = (Array.isArray(data.results) ? data.results : []).map(clean).filter(Boolean);
     found.set(id, items);
     return { items, failed: false };

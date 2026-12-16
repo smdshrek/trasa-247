@@ -95,12 +95,12 @@ export function attachPicker(input, list, setSheet, onPick, onPlace, address = n
     const known = wanted ? cachedAddresses(text, near) : null;
     paint(places, found, known ?? [], wanted && !known ? 'wait' : null);
     if (!wanted || known) return;
-    // Адреси шукає сервер, тому чекаємо, поки людина перестане друкувати.
+    // Адреси шукає сервер, тому чекаємо, поки людина зробить паузу в наборі.
     timer = setTimeout(async () => {
       const { items, failed } = await findAddresses(text, near);
       if (mine !== latest || document.activeElement !== input) return;
       paint(places, found, items, failed ? 'failed' : items.length ? null : 'none');
-    }, 600);
+    }, 350);
   };
   input.addEventListener('focus', () => {
     // Клавіатура займає пів екрана, тому піднімаємо панель і поле.
@@ -240,7 +240,7 @@ export function initSearch({ map, setSheet, result, section }) {
   async function goTo(text) {
     show(tt('search.addressSearching'));
     $('road').blur();
-    const { items, failed } = await findAddresses(text, nearMe());
+    const { items, failed } = await findAddresses(text, nearMe(), true);
     if (items.length) return showAddress(items[0]);
     const [local] = await searchPlaces(text).catch(() => []);
     if (local) return showPlace(local);

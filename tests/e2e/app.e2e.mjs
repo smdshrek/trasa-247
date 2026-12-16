@@ -65,7 +65,7 @@ test('пошук за назвою міста показує його на ка�
   await context.close();
 });
 
-// Сервер адрес: відповідає на /geocode й /reverse, решту віддає порожньою.
+// Сервер адрес: відповідає на /suggest (підказки під час набору), /geocode (Enter) і /reverse, решту віддає порожньою.
 function addressServer() {
   const asked = [];
   const cors = { 'access-control-allow-origin': '*' };
@@ -73,7 +73,7 @@ function addressServer() {
   const handler = (route) => {
     const url = new URL(route.request().url());
     asked.push(url.pathname + url.search);
-    if (url.pathname === '/geocode') {
+    if (url.pathname === '/geocode' || url.pathname === '/suggest') {
       return json(route, { results: [{ title: 'вулиця Хрещатик, 22', detail: 'Київ', lat: 50.4474, lon: 30.5221, kind: 'house', zoom: 18 }] });
     }
     if (url.pathname === '/reverse') return json(route, { place: { title: 'вулиця Шевченка, 5', detail: 'Бориспіль', lat: 50.385, lon: 30.79, kind: 'house', zoom: 18 } });
@@ -89,7 +89,9 @@ test('адресу (вулиця, будинок) шукає сервер: сп�
   const { page, context, errors } = await openPage(browser, site.url, { api: server.handler });
   await page.fill('#road', 'Київ, Хрещатик 22');
   await page.locator('#road-list li', { hasText: 'вулиця Хрещатик, 22' }).waitFor();
-  const geocoded = server.asked.filter((q) => q.startsWith('/geocode'));
+  // Під час набору йдуть підказки (доповнюють останнє слово), а не точний пошук.
+  assert.ok(!server.asked.some((q) => q.startsWith('/geocode')));
+  const geocoded = server.asked.filter((q) => q.startsWith('/suggest'));
   assert.equal(geocoded.length, 1);
   const query = new URL(geocoded[0], 'http://x').searchParams;
   assert.equal(query.get('q'), 'Київ, Хрещатик 22');
@@ -107,6 +109,7 @@ test('Enter у полі з адресою веде на найкращий зб�
   await first.page.fill('#road', 'Хрещатик 22 Київ');
   await first.page.press('#road', 'Enter');
   await result(first.page).filter({ hasText: 'вулиця Хрещатик, 22' }).waitFor();
+  assert.ok(server.asked.some((q) => q.startsWith('/geocode')));
   await first.context.close();
   // Сервер недосяжний: нічого не знайдено, але застосунок пояснює, що робити.
   const second = await openPage(browser, site.url);
@@ -333,6 +336,31 @@ test('фото стовпчика йде на сервер як JPEG без EXIF
   const stored = await page.evaluate(() => [localStorage.getItem('trasa247:mine'), document.querySelector('#mark-photo-thumb').getAttribute('src')]);
   assert.equal(stored[0].includes('base64'), false);
   assert.equal(stored[1], null);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('форма запису підставляє розрахункове число, «−1» і «+1» міняють його, а збережене число — те, що в полі', async () => {
+  const server = fakeServer({ answer: () => ({ ok: true }) });
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await page.click('#at-post');
+  await page.locator('#mark').waitFor();
+  // Біля відомого М-03, 26 км розрахунок певний: число вже вписане, а підказка про звірку видна.
+  assert.equal(await page.inputValue('#mark-km'), '26');
+  assert.equal(await page.locator('#mark-guess').isVisible(), true);
+  await page.click('#mark-more');
+  assert.equal(await page.inputValue('#mark-km'), '27');
+  await page.click('#mark-less');
+  await page.click('#mark-less');
+  assert.equal(await page.inputValue('#mark-km'), '25');
+  await page.check('#mark-share');
+  await page.click('#mark-save');
+  // Відхилення від розрахунку на цьому місці вимагає підтвердження, тож кнопка просить «Все одно зберегти».
+  await page.getByRole('button', { name: 'Все одно зберегти' }).waitFor();
+  await page.click('#mark-save');
+  await result(page).filter({ hasText: 'М-03' }).waitFor();
+  assert.equal(server.sent.length, 1);
+  assert.equal(server.sent[0].km, 25);
   assert.deepEqual(errors, []);
   await context.close();
 });

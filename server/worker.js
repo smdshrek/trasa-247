@@ -24,7 +24,7 @@ const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
 // photo і photos: нові фото з адреси та від усіх разом; view: перегляди фото з адреси.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400, suggest: 1500 };
 // Фото стовпчика лише як доказ числа: клієнт зменшує його до JPEG близько 200 КБ.
 const PHOTO_BYTES = 400 * 1024;
 const PHOTO_BASE64 = Math.ceil(PHOTO_BYTES / 3) * 4;
@@ -44,12 +44,12 @@ async function geocode(url, env) {
   const coder = env.geocoder ?? geocoder;
   const lang = url.searchParams.get('lang') ?? 'uk';
   try {
-    if (url.pathname === '/geocode') {
+    if (url.pathname === '/geocode' || url.pathname === '/suggest') {
       const q = url.searchParams.get('q') ?? '';
       if (q.length > 200) return json({ error: 'Запит задовгий.' }, 400);
       const lat = number(url.searchParams.get('lat'), -90, 90);
       const lon = number(url.searchParams.get('lon'), -180, 180);
-      return json({ results: await coder.search(q, { lang, near: lat !== null && lon !== null ? { lat, lon } : null }) });
+      return json({ results: await coder[url.pathname === '/suggest' ? 'suggest' : 'search'](q, { lang, near: lat !== null && lon !== null ? { lat, lon } : null }) });
     }
     const lat = number(url.searchParams.get('lat'), -90, 90);
     const lon = number(url.searchParams.get('lon'), -180, 180);
@@ -735,7 +735,7 @@ export default {
       const report = url.pathname === '/reports';
       const feedback = url.pathname === '/feedback';
       const photo = url.pathname === '/posts/photo';
-      const geo = url.pathname === '/geocode' || url.pathname === '/reverse';
+      const geo = ['/geocode', '/suggest', '/reverse'].includes(url.pathname);
       if (url.pathname !== '/posts' && !report && !feedback && !photo && !geo) return json({ error: 'Немає такої сторінки.' }, 404);
 
       // Браузер завжди повідомляє, з якого сайту запит. Це не захист від програм, а бар’єр від чужих сайтів.
@@ -747,7 +747,7 @@ export default {
       }
       if (request.method !== 'POST' && (report || feedback || request.method !== 'GET')) return json({ error: 'Такий запит не підтримується.' }, 405, cors);
       if ((photo || geo) && request.method !== 'GET') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : geo ? 'geo' : request.method === 'GET' ? 'read' : 'write';
+      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : url.pathname === '/suggest' ? 'suggest' : geo ? 'geo' : request.method === 'GET' ? 'read' : 'write';
       if (!(await allow(request, env, kind))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
 
       let response;

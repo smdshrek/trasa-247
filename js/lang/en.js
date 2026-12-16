@@ -271,6 +271,7 @@ export default {
   'account.normal': 'km posts are reviewed by the owner',
   'account.welcome': 'You are signed in',
   'account.failed': 'Sign-in failed',
+  'track.summary': 'Privacy',
   'track.label': 'Share my location with the service owner',
 
   // Google sign-in

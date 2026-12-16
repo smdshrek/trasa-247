@@ -269,6 +269,7 @@ export default {
   'account.normal': 'стовпчики перевіряє власник',
   'account.welcome': 'Ви увійшли',
   'account.failed': 'Вхід не вдався',
+  'track.summary': 'Приватність',
   'track.label': 'Ділитися місцем із власником сервісу',
 
   // Вхід через Google

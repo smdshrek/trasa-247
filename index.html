@@ -164,7 +164,10 @@
       <button id="forget" type="button" class="link" data-i18n="account.forget" hidden>Видалити обліковий запис</button>
       <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a>
     </section>
-    <label id="track-row" class="track" hidden><input id="track" type="checkbox"> <span data-i18n="track.label">Ділитися місцем із власником сервісу</span></label>
+    <details id="track-row" hidden>
+      <summary data-i18n="track.summary">Приватність</summary>
+      <label class="track"><input id="track" type="checkbox"> <span data-i18n="track.label">Ділитися місцем із власником сервісу</span></label>
+    </details>
     <details id="mine" hidden>
       <summary><span data-i18n="mine.title">Мої стовпчики</span>&nbsp;(<span id="mine-count">0</span>)</summary>
       <ul id="mine-list"></ul>

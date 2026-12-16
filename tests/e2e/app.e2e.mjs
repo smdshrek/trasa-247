@@ -239,6 +239,7 @@ test('ярлик «Режим водіння» (?go=drive) відкриває р
 function fakeServer({ answer = () => ({ ok: true }), posts = [], photo = null } = {}) {
   const sent = [];
   const photoAsked = [];
+  const reported = [];
   // offline: сервер недосяжний, як без зв'язку в дорозі.
   const state = { offline: false };
   const cors = { 'access-control-allow-origin': '*' };
@@ -253,6 +254,10 @@ function fakeServer({ answer = () => ({ ok: true }), posts = [], photo = null } 
       const { status, ...data } = answer(body);
       return json(route, data, status);
     }
+    if (request.method() === 'POST' && url.pathname === '/error') {
+      reported.push(JSON.parse(request.postData()));
+      return json(route, { ok: true });
+    }
     if (url.pathname === '/posts/photo') {
       photoAsked.push(url.searchParams.get('id'));
       return photo ? route.fulfill({ headers: cors, contentType: 'image/jpeg', body: photo }) : json(route, {}, 404);
@@ -261,7 +266,7 @@ function fakeServer({ answer = () => ({ ok: true }), posts = [], photo = null } 
     if (url.pathname === '/config') return json(route, {});
     return json(route, {}, 404);
   };
-  return { sent, photoAsked, handler, state };
+  return { sent, photoAsked, reported, handler, state };
 }
 
 // JPEG з канви з дописаним EXIF: поворот «на 90°» (як пише телефон, знятий вертикально) і мітка,
@@ -337,6 +342,28 @@ test('фото стовпчика йде на сервер як JPEG без EXIF
   assert.equal(stored[0].includes('base64'), false);
   assert.equal(stored[1], null);
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('помилка в скрипті застосунку йде на сервер без місця й параметрів адреси, а та сама вдруге не повторюється', async () => {
+  const server = fakeServer();
+  const { page, context } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  const fail = () => page.evaluate((origin) => dispatchEvent(new ErrorEvent('error', {
+    message: `збій на ${origin}/?q=Хрещатик#M-06/500, точка 50.385618`,
+    filename: `${origin}/js/mark.js`,
+    lineno: 5,
+    colno: 2,
+    error: new Error('x'),
+  })), site.url.replace(/\/$/, ''));
+  await fail();
+  await fail();
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(server.reported.length, 1);
+  const [body] = server.reported;
+  assert.equal(body.kind, 'error');
+  assert.equal(body.line, 5);
+  assert.match(body.source, /^\/js\/mark\.js$/);
+  assert.ok(!/Хрещатик|M-06|50\.38|localhost|127\.0\.0\.1/.test(JSON.stringify(body)), JSON.stringify(body));
   await context.close();
 });
 

@@ -4,6 +4,7 @@ import { backup, openDb } from './db.mjs';
 import { serve } from './http.mjs';
 import { maybeDigest } from './digest.mjs';
 import { makeNotifier } from './notify.mjs';
+import { purgeErrors } from './errors.js';
 import { purge } from './visits.js';
 
 const DATA = process.env.DATA_DIR ?? '/data';
@@ -25,6 +26,7 @@ const save = async () => {
   try {
     // Спершу прибираємо прострочену статистику, щоб вона не потрапила в нову копію.
     await purge(env);
+    await purgeErrors(env);
     backup(db, join(DATA, 'backups'));
   } catch (error) {
     console.error('Копія бази не вдалася:', error.message);

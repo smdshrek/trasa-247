@@ -1,6 +1,7 @@
 // Точка входу: створює карту й збирає частини застосунку.
 // Порядок ініціалізації важливий: initSheet одразу міняє розмір карти, і на moveend
 // уже має бути підписана власна карта доріг, а запам'ятовування місця ще ні, як і досі.
+import { initErrors } from './errors.js';
 import { readSaved } from './field.js';
 import { sharing, loadConfig, finishSignIn } from './shared.js';
 import { initSheet } from './ui.js';
@@ -20,6 +21,8 @@ import { runShortcut } from './shortcut.js';
 import { initLang, setLang, lang, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
+// Помилки збираємо з самого початку, ще до карти й мови.
+initErrors();
 // Мова потрібна раніше за все інше: частини застосунку одразу пишуть свої тексти.
 await initLang();
 const map = L.map('map', { zoomControl: false }).setView([49.0, 31.4], 6);

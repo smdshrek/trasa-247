@@ -15,6 +15,7 @@ export async function digestText(env) {
   const lines = ['📊 Зведення за вчора й сьогодні'];
   lines.push(`Відвідувачі сьогодні: ${today.visitors} (увійшли ${today.users}, гості ${today.guests})`);
   lines.push(`Чекають на розгляд: стовпчики ${counts.pending}, скарги ${counts.reports}, повідомлення ${counts.feedback}`);
+  if (counts.errors) lines.push(`Помилки в застосунку за добу: ${counts.errors} (докладніше на /admin, вкладка «Помилки»)`);
   lines.push(`Усього: схвалених стовпчиків ${counts.approved}, користувачів ${counts.users}`);
   return lines.join('\n');
 }

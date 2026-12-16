@@ -203,7 +203,8 @@ export async function stats(env, at = seconds()) {
     (SELECT count(*) FROM posts WHERE status = 'approved') AS approved,
     (SELECT count(*) FROM reports) AS reports,
     (SELECT count(*) FROM feedback) AS feedback,
-    (SELECT count(*) FROM users) AS users`).first();
+    (SELECT count(*) FROM users) AS users,
+    (SELECT count(*) FROM errors WHERE last > ?1) AS errors`).bind(at - DAY).first();
 
   return {
     today: period(days[29]),

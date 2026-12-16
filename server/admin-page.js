@@ -170,7 +170,7 @@ async function showStats() {
   say('');
 }
 function badges(counts) {
-  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback]]) {
+  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback], ['errors-badge', counts.errors]]) {
     $(id).textContent = n;
     $(id).hidden = !n;
   }
@@ -358,6 +358,21 @@ async function showMessages() {
     }, 'danger'))));
 }
 
+async function showErrors() {
+  const { errors } = await call('/admin/errors');
+  say(errors.length ? 'Різних помилок: ' + errors.length : 'Помилок немає.');
+  $('error-list').replaceChildren(...errors.map((item) => el('li', {},
+    // У шаблонному рядку сторінки зворотна риска подвоєна, щоб у скрипті лишився перенос.
+    el('span', { className: 'grow message' },
+      item.message + '\\n' + (item.source || 'скрипт') + (item.line ? ':' + item.line : '') + ' · ' + item.device + (item.build ? ' · ' + item.build.slice(-6) : '') +
+      '\\nразів: ' + item.n + ', востаннє ' + when(item.last) + (item.n > 1 ? ', вперше ' + when(item.first) : '') + (item.stack ? '\\n' + item.stack : '')),
+    button('Видалити', async () => {
+      await call('/admin/error/delete', { id: item.id });
+      await showErrors();
+      badges((await call('/admin/stats')).counts);
+    }, 'danger'))));
+}
+
 async function showUsers() {
   const { users } = await call('/admin/users');
   say(users.length ? 'Користувачів: ' + users.length : 'Ще ніхто не входив.');
@@ -377,7 +392,7 @@ async function showSettings() {
   say('');
 }
 
-const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, reports: showReports, messages: showMessages, users: showUsers, settings: showSettings };
+const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, reports: showReports, messages: showMessages, errors: showErrors, users: showUsers, settings: showSettings };
 let current = 'overview';
 async function show(tab) {
   current = tab;
@@ -472,7 +487,7 @@ async function start() {
 start().catch((error) => say(error.message));
 `;
 
-const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
+const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['errors', 'Помилки'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
 
 const body = (google) => `
 <header><h1>Траса 24/7: адмін</h1><button id="signout" type="button" hidden>Вийти</button></header>
@@ -483,7 +498,7 @@ const body = (google) => `
   ${google ? '<p><button id="google" type="button">Увійти через Google</button></p>' : ''}
 </div>
 <div id="tools" hidden>
-  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
+  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}${id === 'errors' ? '<span id="errors-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
 
   <section id="tab-overview">
     <div id="tiles" class="tiles"></div>
@@ -522,6 +537,7 @@ const body = (google) => `
 
   <section id="tab-reports" hidden><div class="card"><ul id="report-list" class="list"></ul></div></section>
   <section id="tab-messages" hidden><div class="card"><ul id="message-list" class="list"></ul></div></section>
+  <section id="tab-errors" hidden><div class="card"><ul id="error-list" class="list"></ul></div></section>
   <section id="tab-users" hidden><div class="card"><ul id="user-list" class="list"></ul></div></section>
 
   <section id="tab-settings" hidden>

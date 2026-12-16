@@ -10,6 +10,7 @@
 
 import { adminPage } from './admin-page.js';
 import { Busy, makeGeocoder } from './geocode.js';
+import { REPORTS_PER_DAY, forgetError, listErrors, record as recordError } from './errors.js';
 import { NEW_VISITORS_PER_ADDRESS, NEW_VISITORS_PER_DAY, POINTS_PER_DAY, forgetDevice, forgetUser, forgetVisitor, listVisitors, record, stats, visitorHistory } from './visits.js';
 
 const NEAR_ROAD = 40000; // м: стовпчики траси біля місця
@@ -24,7 +25,7 @@ const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
 // photo і photos: нові фото з адреси та від усіх разом; view: перегляди фото з адреси.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400, suggest: 1500 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400, suggest: 1500, error: 30 };
 // Фото стовпчика лише як доказ числа: клієнт зменшує його до JPEG близько 200 КБ.
 const PHOTO_BYTES = 400 * 1024;
 const PHOTO_BASE64 = Math.ceil(PHOTO_BYTES / 3) * 4;
@@ -569,6 +570,20 @@ async function readBody(request, max = 20000) {
   }
 }
 
+// Помилки скриптів у браузері. Як і /visit, без власних заголовків, тож без preflight. Нічого людині не відповідаємо, крім «прийнято».
+async function clientError(request, env) {
+  const origin = request.headers.get('origin');
+  if (!origin || !origins(env).includes(origin)) return json({ error: 'Запит не з цього сервісу.' }, 403);
+  const cors = { 'access-control-allow-origin': origin, vary: 'Origin' };
+  if (request.method !== 'POST') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
+  if (!(await allow(request, env, 'error')) || (await count(env, `${today()}:errors`)) > REPORTS_PER_DAY) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
+  await recordError(env, await readBody(request, 4000), {
+    agent: request.headers.get('user-agent') ?? '',
+    language: request.headers.get('accept-language') ?? '',
+  });
+  return json({ ok: true }, 200, cors);
+}
+
 // Відвідування та забрана згода. Без власних заголовків, тому без preflight.
 async function visit(request, url, env) {
   const origin = request.headers.get('origin');
@@ -662,6 +677,13 @@ async function admin(request, url, env) {
     await env.DB.prepare('DELETE FROM feedback WHERE id = ?1').bind(id).run();
     return json({ ok: true });
   }
+  if (request.method === 'GET' && url.pathname === '/admin/errors') return json({ errors: await listErrors(env) });
+  if (request.method === 'POST' && url.pathname === '/admin/error/delete') {
+    const { id } = (await readBody(request)) ?? {};
+    if (!Number.isInteger(id)) return json({ error: 'Нічого не вибрано.' }, 400);
+    await forgetError(env, id);
+    return json({ ok: true });
+  }
   // Схвалені без власника (від довірених): для вибіркової перевірки.
   if (request.method === 'GET' && url.pathname === '/admin/auto') {
     const { results } = await env.DB.prepare(`${WITH_AUTHOR} WHERE p.status = 'approved' AND p.auto = 1 ORDER BY p.id DESC LIMIT 100`).all();
@@ -727,6 +749,7 @@ export default {
       if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await admin(request, url, env);
       if (url.pathname.startsWith('/auth/')) return await auth(request, url, env);
       if (url.pathname === '/visit' || url.pathname === '/visit/forget') return await visit(request, url, env);
+      if (url.pathname === '/error') return await clientError(request, env);
       if (url.pathname === '/config') {
         const from = request.headers.get('origin');
         if (!from || !origins(env).includes(from)) return json({ error: 'Запит не з цього сервісу.' }, 403);

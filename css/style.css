@@ -41,6 +41,8 @@ body {
 .stage { position: relative; min-height: 0; isolation: isolate; }
 #map { position: absolute; inset: 0; }
 .leaflet-bottom { bottom: 14px; }
+/* Коли панель розгорнуто на весь екран, карти лишається смужка: кнопки на ній налазили б на «112». */
+.sheet-full .leaflet-bottom { display: none; }
 
 /* Приціл «моє місце» над кнопками масштабу та сама крапка користувача. */
 button.map-locate { display: grid; place-items: center; width: 48px; min-height: 48px; padding: 0; border-radius: 50%; background: #fff; color: #0b5d3b; box-shadow: 0 1px 6px rgba(0, 0, 0, .4); }
@@ -278,6 +280,9 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
 #ribbon-list [aria-current="true"] .plate { transform: scale(1.15); }
 
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+/* Стрілка показує, що блок розгортається: без неї «Написати розробнику» схоже на звичайний підзаголовок. */
+summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border: solid var(--green-ink); border-width: 0 3px 3px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .15s; }
+details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 #mine ul { list-style: none; margin: 0 0 8px; padding: 0; }
 #mine li { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 #mine button { flex: none; }

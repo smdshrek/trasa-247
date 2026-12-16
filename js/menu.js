@@ -94,9 +94,14 @@ export function initMenu() {
 }
 
 // Згода ділитися місцем із власником: питаємо один раз, змінити можна в меню «Ще».
+// Питаємо не одразу при відкритті, а коли людина вперше сама просить визначити місце:
+// тоді вона вже бачила, навіщо сайт, і вікно не закриває карту, поки вона ще нічого не зробила.
+const ASKS = ['locate', 'drive', 'at-post'];
+
 function initTracking() {
+  let asked = false;
   const render = () => {
-    $('consent').hidden = trackChoice() !== null;
+    $('consent').hidden = !asked || trackChoice() !== null;
     $('track').checked = trackChoice() === 'yes';
     $('track-row').hidden = false;
   };
@@ -107,6 +112,12 @@ function initTracking() {
   $('consent-yes').addEventListener('click', () => choose(true));
   $('consent-no').addEventListener('click', () => choose(false));
   $('track').addEventListener('change', (event) => choose(event.target.checked));
+  for (const id of ASKS) {
+    $(id).addEventListener('click', () => {
+      asked = true;
+      render();
+    });
+  }
   render();
   visit();
   // Повернення із фону через пів години рахується як новий візит.

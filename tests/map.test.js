@@ -43,3 +43,27 @@ test('місцеві дороги лише зблизька і тільки в �
   assert.ok(letters(near).includes('С'));
   assert.ok(near.length < 200);
 });
+
+test('пошук за назвою: спершу траси, що починаються з пункту, сміттєві назви місцевих доріг сховано', () => {
+  const catalog = [
+    { ref: 'М-06', name: 'Київ – Чоп (на м. Будапешт через мм. Львів, Мукачево і Ужгород)' },
+    { ref: 'М-09', name: 'Тернопіль – Львів – Рава-Руська (на м. Люблін)' },
+    { ref: 'М-10', name: 'Львів – Краковець (на м. Краків)' },
+    { ref: 'Т-14-16', name: 'Львів – Пустомити – Меденичі' },
+    { ref: 'С-09-01-08', name: 'А/д Мукачево - Львів) - Старі Богородчани' },
+    { ref: 'О-18-13-05', name: 'Острів-Митниця-на Лешнів Львівської обл.' },
+  ];
+  assert.deepEqual(searchRoads(catalog, 'львів').map((r) => r.ref), ['М-10', 'Т-14-16', 'М-09', 'О-18-13-05', 'М-06']);
+  // Сміттєва назва не заважає знайти трасу за номером.
+  assert.deepEqual(searchRoads(catalog, 'с-09-01-08').map((r) => r.ref), ['С-09-01-08']);
+});
+
+test('пошук населеного пункту: міста першими, а номер траси пунктом не вважається', async () => {
+  const { searchPlaces } = await import('../js/data.js');
+  const names = async (q) => (await searchPlaces(q)).map((p) => p.name);
+  assert.ok((await names('львів'))[0] === 'Львів');
+  assert.deepEqual(await names('м-06'), []);
+  assert.deepEqual(await names('л'), []);
+  const [kyiv] = await searchPlaces('київ');
+  assert.deepEqual([kyiv.name, kyiv.lat > 50, kyiv.lat < 51], ['Київ', true, true]);
+});

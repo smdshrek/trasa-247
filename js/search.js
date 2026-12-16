@@ -1,7 +1,7 @@
 // Пошук за трасою й кілометром, вибір траси зі списку й посилання на кілометр чи трасу.
 import { buildGraph, pointBetween, haversine } from './geo.js';
 import { loadKm, config } from './shared.js';
-import { typedRef, roadAround, roadLines, roadCatalog, searchRoads, postsOnRoad, readKmHash, readRoadHash } from './data.js';
+import { typedRef, roadAround, roadLines, roadCatalog, searchRoads, searchPlaces, postsOnRoad, readKmHash, readRoadHash } from './data.js';
 import { generatedPosts } from './estimate.js';
 import { sourceOf } from './result.js';
 import { t, tt } from './i18n.js';
@@ -12,16 +12,42 @@ const $ = (id) => document.getElementById(id);
 const describe = ({ posts, from, to }) =>
   posts ? t('search.posts', { n: posts, range: from === to ? from : `${from}–${to}` }) : t('search.noPostsYet');
 
-// setSheet потрібен, щоб підняти панель над клавіатурою.
-export function attachPicker(input, list, setSheet, onPick) {
+// setSheet потрібен, щоб підняти панель над клавіатурою. onPlace: що робити, коли обрали населений пункт
+// (без нього пункти не пропонуються, як у полі траси при позначенні стовпчика).
+export function attachPicker(input, list, setSheet, onPick, onPlace) {
   const close = () => {
     list.hidden = true;
   };
+  let latest = 0;
   const open = async () => {
-    const found = searchRoads(await roadCatalog(), input.value);
+    const mine = ++latest;
+    const [catalog, places] = await Promise.all([roadCatalog(), onPlace ? searchPlaces(input.value).catch(() => []) : []]);
+    // Відповідь на старіший запит не має затирати новішу.
+    if (mine !== latest) return;
+    const found = searchRoads(catalog, input.value);
     if (document.activeElement !== input) return;
+    // Населені пункти першими: людина, що пише «Львів», шукає місто.
+    const placeItems = places.map((place) => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      const name = document.createElement('strong');
+      name.textContent = place.name;
+      const about = document.createElement('span');
+      about.textContent = place.ref ? t('search.placeNear', { ref: place.ref }) : t('search.place');
+      button.append(name, about);
+      button.addEventListener('click', () => {
+        input.value = place.name;
+        close();
+        input.blur();
+        onPlace(place);
+      });
+      item.append(button);
+      return item;
+    });
     // Доріг тисячі, тому показуємо перші й просимо уточнити.
     list.replaceChildren(
+      ...placeItems,
       ...found.slice(0, 100).map((road) => {
         const item = document.createElement('li');
         const button = document.createElement('button');
@@ -47,7 +73,7 @@ export function attachPicker(input, list, setSheet, onPick) {
       more.textContent = t('search.more', { n: found.length - 100 });
       list.append(more);
     }
-    list.hidden = !found.length;
+    list.hidden = !found.length && !placeItems.length;
   };
   input.addEventListener('focus', () => {
     // Клавіатура займає пів екрана, тому піднімаємо панель і поле.
@@ -147,9 +173,21 @@ export function initSearch({ map, setSheet, result, section }) {
     }
     show(tt('common.roadTitle', { ref: road.ref }), () => [road.name, describe(road)].filter(Boolean).join(' · '));
     showRibbon(road.ref);
+    // Поле «км» лежить під стрічкою: підсуваємо його, щоб не шукати.
+    $('search').scrollIntoView({ block: 'nearest' });
   }
 
-  attachPicker($('road'), $('road-list'), setSheet, showRoad);
+  // Обраний населений пункт: показуємо його на карті й підказуємо, що далі.
+  function showPlace(place) {
+    highlight.clearLayers();
+    setSheet('mid');
+    map.setView([place.lat, place.lon], 13);
+    // Стандартна шпилька Leaflet потребує картинок, яких у застосунку немає, тож малюємо коло.
+    L.circleMarker([place.lat, place.lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#c62828', fillOpacity: 1, interactive: false }).addTo(highlight);
+    show(place.name, place.ref ? tt('search.placeHint', { ref: place.ref }) : tt('search.placeHintPlain'));
+  }
+
+  attachPicker($('road'), $('road-list'), setSheet, showRoad, showPlace);
 
   // Прийшли за посиланням на кілометр чи трасу: показуємо їх замість збереженого місця.
   function openLinked() {

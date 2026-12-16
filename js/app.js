@@ -33,6 +33,8 @@ const marks = L.layerGroup().addTo(map);
 
 const ownMap = initOwnMap(map, tiles);
 const setSheet = initSheet($('grip'), () => map.invalidateSize({ animate: false }));
+// Спершу вся країна: на вузькому екрані масштаб 6 обрізав би схід і захід.
+map.setView([48.9, 31.2], map.getSize().x < 600 ? 5 : 6, { animate: false });
 const result = initResult({ marks });
 const section = initSection(map, result);
 const saved = initSaved(section);

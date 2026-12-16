@@ -33,6 +33,8 @@ export function initSheet(grip, onResize) {
   let drag = null;
   const apply = (px) => {
     document.body.style.setProperty('--sheet', `${px}px`);
+    // На широкому екрані панель збоку, і карті місця вистачає.
+    document.body.classList.toggle('sheet-full', matchMedia('(max-width: 799px)').matches && px > innerHeight - 200);
     onResize();
   };
   // Висота міняється одразу (карта має знати свій розмір), а панель плавно доїжджає.

@@ -2,7 +2,7 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-97f94b1639';
+const CACHE = 'trasa247-75246e6768';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
@@ -17,6 +17,7 @@ const DATA = {
   'data/roads-local.json': 'c22e3bfa7f',
   'data/catalog.json': '973bd96778',
   'data/guess.json': '1fe8d6f3a1',
+  'data/places.json': '21d7859982',
 };
 const dataKey = (path) => new URL(`${path}?v=${DATA[path]}`, self.location).href;
 const fresh = (url) => new Request(new URL(url, self.location), { cache: 'reload' });

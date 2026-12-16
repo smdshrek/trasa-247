@@ -51,6 +51,32 @@ test('пошук підказує траси під час набору', async 
   await context.close();
 });
 
+test('пошук за назвою міста показує його на карті, а траси, що починаються з нього, йдуть першими', async () => {
+  const { page, context, errors } = await openPage(browser, site.url);
+  await page.fill('#road', 'Львів');
+  await page.locator('#road-list li').first().waitFor();
+  const items = await page.locator('#road-list li').allInnerTexts();
+  assert.match(items[0], /Львів\s+населений пункт/);
+  assert.match(items[1], /М-10/);
+  await page.locator('#road-list li').first().click();
+  await result(page).filter({ hasText: 'Львів' }).waitFor();
+  assert.equal(await page.inputValue('#road'), 'Львів');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('згода ділитися місцем питається не одразу, а після першого запиту місця', async () => {
+  const server = fakeServer();
+  const { page, context } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await page.waitForFunction(() => !document.getElementById('track-row').hidden); // запуск згоди завершився
+  assert.equal(await page.locator('#consent').isHidden(), true);
+  await page.click('#locate');
+  await page.locator('#consent').waitFor();
+  await page.click('#consent-no');
+  assert.equal(await page.locator('#consent').isHidden(), true);
+  await context.close();
+});
+
 test('посилання на кілометр відкриває той самий кілометр', async () => {
   const { page, context, errors } = await openPage(browser, `${site.url}#M-03/26`);
   await result(page).filter({ hasText: 'Траса М-03, 26 км' }).waitFor();

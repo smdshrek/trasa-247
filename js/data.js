@@ -203,24 +203,77 @@ export async function roadCatalog() {
   return [...list.values()].sort(byNumber);
 }
 
-// Пошук за номером («м6», «m-06», «т10») або за частиною назви.
+// Назви місцевих доріг в OpenStreetMap часто записані як попало («А\д Мукачеве - Львів) - Діброва»).
+// Такі назви не показуємо в пошуку за назвою, але за номером траса знаходиться.
+const opens = (name) => (name.match(/\(/g) ?? []).length;
+const closes = (name) => (name.match(/\)/g) ?? []).length;
+export const messyName = (name) => /[\\/"]/.test(name) || opens(name) !== closes(name);
+
+// Наскільки назва підходить до запиту: 0 — запит стоїть на початку чи в кінці («Львів – Краковець»),
+// 1 — на початку одного з пунктів, 2 — на початку слова, 3 — десь усередині чи в дужках.
+function nameRank(name, text) {
+  const main = name.replace(/\([^)]*\)/g, ' ').toLowerCase();
+  const stops = main.split(/\s+[–—-]\s*|\s*[–—-]\s+/).map((s) => s.trim()).filter(Boolean);
+  if (stops.length && (stops[0].startsWith(text) || stops[stops.length - 1].startsWith(text))) return 0;
+  if (stops.some((s) => s.startsWith(text))) return 1;
+  if (main.split(/[^0-9a-zа-яіїєґ’']+/).some((w) => w.startsWith(text))) return 2;
+  return 3;
+}
+
+// Пошук за номером («м6», «m-06», «т10») або за частиною назви. Спершу номери, далі назви:
+// ті, де запит стоїть на початку траси, раніше за ті, де він десь у дужках.
 export function searchRoads(catalog, query) {
   const text = query.trim().toLowerCase();
   if (!text) return catalog;
   const compact = text.replace(/[^0-9a-zа-яіїєґ]/g, '').replace(/^[mhptocnrs]/, (c) => (LATIN[c.toUpperCase()] ?? SPELLED[c.toUpperCase()]).toLowerCase());
-  return catalog.filter(({ ref, name }) => {
-    const full = ref.replaceAll('-', '').toLowerCase();
+  const byRef = [];
+  const byName = [];
+  for (const road of catalog) {
+    const full = road.ref.replaceAll('-', '').toLowerCase();
     // У відгалуження скорочуємо лише номер основної траси, інакше «м10» знаходило б і М-01-01.
-    const short = (branch({ ref }) ? full.slice(0, 3) : full).replace(/^(\D)0/, '$1');
-    return full.startsWith(compact) || short.startsWith(compact) || !!name?.toLowerCase().includes(text);
-  });
+    const short = (branch(road) ? full.slice(0, 3) : full).replace(/^(\D)0/, '$1');
+    if (full.startsWith(compact) || short.startsWith(compact)) byRef.push(road);
+    else if (road.name?.toLowerCase().includes(text) && !('ОС'.includes(road.ref[0]) && messyName(road.name))) {
+      byName.push({ road, rank: nameRank(road.name, text) });
+    }
+  }
+  // Сортування стале: у межах однакового ступеня лишається порядок каталогу (державні раніше за місцеві).
+  return [...byRef, ...byName.sort((a, b) => a.rank - b.rank).map(({ road }) => road)];
+}
+
+// Населені пункти для пошуку: назви з data/places.json (їх береться з доріг державного значення),
+// без дублікатів за назвою. Файл вантажимо лише коли людина шукає за назвою.
+const CAPITALS = { Київ: [50.4501, 30.5234], Кропивницький: [48.5079, 32.2623] };
+const allPlaces = loader('../data/places.json', ({ roads }) => {
+  const found = new Map(Object.entries(CAPITALS).map(([name, [lat, lon]]) => [name, { name, lat, lon, town: true, ref: null }]));
+  for (const [ref, list] of Object.entries(roads)) {
+    for (const [name, town, lat, lon] of list) {
+      if (lat === undefined) continue;
+      const old = found.get(name);
+      // Однойменних сіл багато: лишаємо місто чи селище, а з сіл перше.
+      if (!old || (town && !old.town)) found.set(name, { name, lat, lon, town: !!town, ref });
+    }
+  }
+  return [...found.values()];
+});
+
+// Пункти, назва яких починається із запиту: міста й селища першими.
+export async function searchPlaces(query, limit = 4) {
+  const text = query.trim().toLowerCase();
+  if (text.length < 2 || /\d/.test(text) || typedRef(text)) return [];
+  const places = await allPlaces().catch(() => []);
+  return places
+    .filter((place) => place.name.toLowerCase().startsWith(text))
+    .sort((a, b) => Number(b.town) - Number(a.town) || a.name.length - b.name.length || a.name.localeCompare(b.name, 'uk'))
+    .slice(0, limit);
 }
 
 // Дороги в межах рамки карти. Здалеку лише головні, щоб лінії не злилися.
 export async function roadsInView({ south, west, north, east }, zoom) {
   const letters = zoom >= 10 ? CATEGORIES : zoom >= 8 ? 'МНРТ' : 'МН';
   const found = [];
-  for (const [ref, boxes] of await allRoads()) {
+  // Здалеку місцевих доріг (3,5 МБ) не показуємо, тож без них файл не читаємо й не розбираємо.
+  for (const [ref, boxes] of await (zoom >= 10 ? allRoads() : stateRoads())) {
     if (!letters.includes(ref[0])) continue;
     const lines = boxes
       .filter((b) => b.south <= north && b.north >= south && b.west <= east && b.east >= west)

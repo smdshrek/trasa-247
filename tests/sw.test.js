@@ -63,7 +63,7 @@ test('нова версія застосунку не качає дані, як�
   };
 
   await run(first);
-  assert.deepEqual(asked.splice(0).sort(), ['data/catalog.json', 'data/guess.json', 'data/posts.json', 'data/roads-local.json', 'data/roads.json']);
+  assert.deepEqual(asked.splice(0).sort(), ['data/catalog.json', 'data/guess.json', 'data/places.json', 'data/posts.json', 'data/roads-local.json', 'data/roads.json']);
 
   const fire = await run(first.replace(/const CACHE = '[^']*';/, "const CACHE = 'trasa247-next';"));
   assert.deepEqual(asked, [], 'зміна коду не повинна качати дані');

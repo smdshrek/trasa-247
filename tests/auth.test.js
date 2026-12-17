@@ -175,6 +175,19 @@ test('стовпчик довіреного видно відразу, але с
   assert.equal((await call(env, '/admin/auto', adminKey)).data.posts[0].email, 'driver@example.com');
 });
 
+test('довірений із числом, що не сходиться з сусідніми, іде власнику з позначкою', async () => {
+  const env = newEnv();
+  const token = await signIn(env);
+  await setStatus(env, 'driver@example.com', 'trusted');
+  await send(env, '/posts', { ...post, km: 100, lat: 48.0, lon: 23.0, token });
+  await send(env, '/posts', { ...post, km: 120, lat: 48.18, lon: 23.0, token });
+  await send(env, '/posts', { ...post, km: 150, lat: 48.09, lon: 23.0, token });
+  const { posts } = (await call(env, '/admin/pending', adminKey)).data;
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].km, 150);
+  assert.ok(posts[0].doubt);
+});
+
 test('довірений підтверджує на місці те, що чекало в черзі', async () => {
   const env = newEnv();
   await send(env, '/posts', post);

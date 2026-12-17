@@ -119,6 +119,23 @@ test('власник бачить, що такий кілометр уже є д
   assert.deepEqual((await call(env, near)).data.posts, []);
 });
 
+test('число, що не сходиться з відомими сусідами, позначається як можливо невірне', async () => {
+  const env = newEnv();
+  // Відомі 100 і 120 км: приблизно 20 км між ними по прямій на північ.
+  await submit(env, { ref: 'М-06', km: 100, lat: 48.0, lon: 23.0 });
+  await submit(env, { ref: 'М-06', km: 120, lat: 48.18, lon: 23.0 });
+  await approveAll(env);
+  // Посередині між ними мало б бути близько 110, а подано 150.
+  await submit(env, { ref: 'М-06', km: 150, lat: 48.09, lon: 23.0 }, { ip: '10.0.0.2' });
+  await submit(env, { ref: 'М-06', km: 110, lat: 48.09, lon: 23.001 }, { ip: '10.0.0.3' });
+  const { data } = await call(env, '/admin/pending', { key: KEY });
+  const wrong = data.posts.find((p) => p.km === 150);
+  const right = data.posts.find((p) => p.km === 110);
+  assert.ok(wrong.doubt, 'сто п’ятдесятий позначено');
+  assert.ok(Math.abs(wrong.doubt.expected - 110) < 2, 'очікується близько 110');
+  assert.equal(right.doubt, undefined);
+});
+
 test('адреси IPv6 однієї мережі рахуються разом', () => {
   assert.equal(network('2001:db8:1:200:aaaa::1'), network('2001:db8:1:2ff::ffff'));
   assert.notEqual(network('2001:db8:1:200::1'), network('2001:db8:1:300::1'));

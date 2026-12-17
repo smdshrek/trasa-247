@@ -9,6 +9,7 @@
 // Статистика відвідувань: visits.js, сторінка власника: admin-page.js.
 
 import { adminPage } from './admin-page.js';
+import { doubt } from './doubt.js';
 import { Busy, makeGeocoder } from './geocode.js';
 import { REPORTS_PER_DAY, forgetError, listErrors, record as recordError } from './errors.js';
 import { NEW_VISITORS_PER_ADDRESS, NEW_VISITORS_PER_DAY, POINTS_PER_DAY, forgetDevice, forgetUser, forgetVisitor, listVisitors, record, stats, visitorHistory } from './visits.js';
@@ -418,6 +419,20 @@ async function readPosts(url, env) {
   return { posts: tidy(results.filter((post) => meters(center, post) <= radius)) };
 }
 
+// Схвалені стовпчики тієї самої траси поблизу місця (до ~66 км), щоб звірити число з сусідами.
+async function approvedNear(env, ref, { lat, lon }) {
+  const dLat = 0.6;
+  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+  const { results } = await env.DB.prepare("SELECT km, lat, lon FROM posts WHERE status = 'approved' AND ref = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5 LIMIT 500")
+    .bind(ref, lat - dLat, lat + dLat, lon - dLon, lon + dLon).all();
+  return results;
+}
+
+function doubtText(found) {
+  const expected = found.expected !== undefined ? `, тут очікується близько ${found.expected}` : '';
+  return `не сходиться зі стовпчиком ${found.km} км за ${found.away} м${expected}`;
+}
+
 async function addPost(body, env, from) {
   const { ref } = body ?? {};
   const km = typeof body?.km === 'number' ? number(body.km, 0, 2000) : null;
@@ -457,7 +472,9 @@ async function addPost(body, env, from) {
     tell(env, '⚠️ Добова межа нових стовпчиків вичерпана: нові не приймаються до завтра.', { admin: true, key: 'day-limit', every: 6 * 3600 * 1000 });
     return json({ error: 'На сьогодні нових стовпчиків досить, спробуйте завтра.' }, 429);
   }
-  const approved = trusted && !elsewhere;
+  // Число, що не сходиться з відомими сусідніми стовпчиками, не схвалюється саме, навіть від довіреного: його дивиться власник.
+  const doubtful = !elsewhere ? doubt({ km, lat, lon }, await approvedNear(env, ref, { lat, lon })) : null;
+  const approved = trusted && !elsewhere && !doubtful;
   let queued = 0;
   if (!approved) {
     const waiting = await env.DB.prepare("SELECT count(*) AS n FROM posts WHERE status = 'pending'").first();
@@ -480,7 +497,7 @@ async function addPost(body, env, from) {
     });
   }
   const who = owner ? 'від власника' : user ? (user.status === 'trusted' ? `від довіреного №${user.id}` : `від користувача №${user.id}`) : 'від гостя';
-  const place = `${ref}, км ${km}${photo && saved === 'saved' ? ', з фото' : ''}`;
+  const place = `${ref}, км ${km}${photo && saved === 'saved' ? ', з фото' : ''}${doubtful ? ` (увага: ${doubtText(doubtful)})` : ''}`;
   const map = `https://www.google.com/maps?q=${lat},${lon}`;
   tell(env, approved ? `✅ Новий стовпчик ${who} схвалено автоматично: ${place}\n${map}` : `🆕 Новий стовпчик ${who} чекає схвалення (у черзі ${queued}): ${place}\n${map}`, { admin: !approved });
   return json({ ok: true, ...out, ...told(saved) });
@@ -642,6 +659,13 @@ async function admin(request, url, env) {
     for (const post of results) {
       const away = twins.filter((t) => t.id === post.id).map((t) => meters(post, t));
       if (away.length) post.twin = Math.round(Math.min(...away));
+    }
+    // Число, що суперечить схваленим сусідам тієї самої траси: можливо, невірне.
+    const known = new Map();
+    for (const post of results) {
+      if (!known.has(post.ref)) known.set(post.ref, known.size < 60 ? await env.DB.prepare("SELECT km, lat, lon FROM posts WHERE status = 'approved' AND ref = ?1 LIMIT 20000").bind(post.ref).all().then((r) => r.results) : []);
+      const found = doubt(post, known.get(post.ref));
+      if (found) post.doubt = found;
     }
     return json({ posts: results });
   }

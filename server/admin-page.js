@@ -51,7 +51,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 #signin { max-width: 360px; margin: 24px auto; }
 #signin form { display: grid; gap: 8px; }
 #status { min-height: 1.45em; margin: 0 0 8px; }
-ul.list li.doubt { background: #fff4d6; border-left: 4px solid #d99000; padding-left: 8px; }
+ul.list li.doubt { background: rgba(217, 144, 0, 0.16); border-left: 4px solid #e0a020; padding-left: 8px; }
 button.shot { min-height: 0; padding: 0; border: 0; background: none; line-height: 0; }
 .shot img { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--line); cursor: zoom-in; }
 .shot.big { flex-basis: 100%; }

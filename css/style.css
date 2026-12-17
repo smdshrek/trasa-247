@@ -210,6 +210,10 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
 /* Назву траси показуємо цілою: у ній часто найважливіше в кінці. */
 .post-about strong { font-size: .95rem; line-height: 1.25; overflow-wrap: anywhere; }
 .post-about span { color: var(--muted); font-size: .9rem; }
+/* Кілометр порахований, а не позначений людьми: стовпчик блідіший, під ним застереження. */
+.post-card.approx .post { background: #5d6a61; outline-color: #5d6a61; }
+.post-about .post-approx { color: #7a4b00; background: #fff3d6; border-radius: 8px; padding: 6px 8px; font-size: .85rem; line-height: 1.3; }
+@media (prefers-color-scheme: dark) { .post-about .post-approx { color: #ffd98a; background: #3a2e12; } }
 .post-card:not([hidden]) ~ #result-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Цифри, що прокручуються, як на одометрі */
@@ -371,6 +375,7 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 #drive-speed { min-height: 1.4em; font: 600 1.4rem/1.4 var(--digits); }
 #drive-unit { color: #9aa4b2; }
 #drive-next { font-size: 1.3rem; }
+#drive-approx { color: var(--yellow); font-size: 1rem; }
 #drive-status { color: #9aa4b2; font-size: .9rem; min-height: 1.4em; }
 .drive-road { flex: 1; min-height: 0; width: 100%; }
 .drive-road .asphalt { fill: #1b222c; }

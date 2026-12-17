@@ -11,6 +11,10 @@ const $ = (id) => document.getElementById(id);
 // Звідки стовпчик, про який можна поскаржитися. Свої стовпчики людина править сама.
 export const sourceOf = (post) => (post.own ? null : post.calculated ? 'generated' : post.shared ? 'shared' : 'osm');
 
+// Чи кілометр порахований за згенерованим стовпчиком, а не за позначеним:
+// 'generated' (між відомими), 'guessed' (від початку траси, похибка в кілометри) або null.
+export const approxOf = (post) => (post?.guessed ? 'guessed' : post?.calculated ? 'generated' : null);
+
 // marks: шар позначок відповіді, його очищає кожен новий запит.
 export function initResult({ marks }) {
   let shareText = '';
@@ -146,9 +150,13 @@ export function initResult({ marks }) {
   });
 
   // Великий стовпчик над повідомленням: траса, кілометр і скільки до наступного.
-  // note: рядок або tt(…).
-  async function showPost(ref, km, note = '') {
-    post = { ref, km, note };
+  // note: рядок або tt(…). approx: 'generated' або 'guessed', коли кілометр не зі стовпчика,
+  // позначеного людьми (див. approxOf): тоді під великим стовпчиком стоїть застереження.
+  async function showPost(ref, km, note = '', approx = null) {
+    post = { ref, km, note, approx };
+    $('post-approx').textContent = approx ? t({ generated: 'approx.generated', guessed: 'approx.guessed' }[approx]) : '';
+    $('post-approx').hidden = !approx;
+    $('post-card').classList.toggle('approx', Boolean(approx));
     const tenths = Math.round(km * 10);
     const whole = Math.floor(tenths / 10);
     const metres = (tenths % 10) * 100;
@@ -201,7 +209,7 @@ export function initResult({ marks }) {
   // Інша мова: те саме, що на екрані, наново. Кнопки з put() перекладаються самі.
   onLangChange(() => {
     if (shown && !$('result').hidden) render();
-    if (post && !$('post-card').hidden) showPost(post.ref, post.km, post.note);
+    if (post && !$('post-card').hidden) showPost(post.ref, post.km, post.note, post.approx);
   });
 
   return { show, addDetails, offerLink, offerReport, showPost, pin, run };

@@ -4,7 +4,7 @@ import { addressAt } from './geocode.js';
 import { nearestPost } from './data.js';
 import { track } from './visit.js';
 import { estimate } from './estimate.js';
-import { sourceOf } from './result.js';
+import { sourceOf, approxOf } from './result.js';
 import { t, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,7 +65,7 @@ export function initLocate({ map, setSheet, result, section }) {
           show(title, tt('locate.onlyOne', { km: found.post.km, distance }), position);
         }
         const other = !found.sure && alt !== null ? tt('locate.orNote', { alt }) : '';
-        showPost(ref, found.km, other);
+        showPost(ref, found.km, other, approxOf(found.post));
         offerReport(ref, found.post, sourceOf(found.post));
         if (found.sure) offerLink(ref, found.km);
         showRibbon(ref, found.km, true);

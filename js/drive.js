@@ -6,6 +6,7 @@ import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
+import { approxOf } from './result.js';
 import { t, speed as kmh, decimal, rescueRef } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -108,7 +109,14 @@ export function initDrive(button, posts) {
     $('drive-road').textContent = road;
     km('···');
     $('drive-next').textContent = '';
+    approximate(null);
     $('drive-post').setAttribute('hidden', '');
+  }
+
+  // Кілометр порахований за згенерованим стовпчиком, а не за позначеним: кажемо про це на екрані.
+  function approximate(kind) {
+    $('drive-approx').textContent = kind ? t({ generated: 'drive.approxGenerated', guessed: 'drive.approxGuessed' }[kind]) : '';
+    $('drive-approx').hidden = !kind;
   }
 
   // Інші траси в цьому місці: дрібніші кнопки, натиск перемикає на вибрану.
@@ -180,6 +188,7 @@ export function initDrive(button, posts) {
     here.km = Math.round(found.km * 10) / 10;
     $('drive-road').textContent = ref;
     km(decimal(here.km.toFixed(1)));
+    approximate(approxOf(found.post));
     status(found.sure || found.alternative === null ? '' : t('drive.direction', { alt: found.alternative.toFixed(1) }));
     showNext(ref, found.km, found.sure);
   }

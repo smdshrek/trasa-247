@@ -64,6 +64,7 @@ test('ярлик з іконки: відома дія, адреса без go, �
   assert.deepEqual(readShortcut(`${base}?go=locate`), { button: 'locate', clean: '/' });
   assert.deepEqual(readShortcut(`${base}?go=drive`), { button: 'drive', clean: '/' });
   assert.deepEqual(readShortcut(`${base}?go=post`), { button: 'at-post', clean: '/' });
+  assert.deepEqual(readShortcut(`${base}?go=gaps`), { button: 'gaps-open', clean: '/' });
   assert.deepEqual(readShortcut(`${base}?x=1&go=drive#M-03/26`), { button: 'drive', clean: '/?x=1#M-03/26' });
   assert.deepEqual(readShortcut(`${base}?go=toString`), { button: null, clean: '/' });
   assert.deepEqual(readShortcut(`${base}?go=`), { button: null, clean: '/' });

@@ -620,3 +620,32 @@ test('довгий пошук GPS не називається забороною
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('карта «де бракує стовпчиків»: список за видимою картою, дотик веде до прогалини, «Сховати» прибирає', async () => {
+  const { page, context, errors } = await openPage(browser, site.url);
+  await page.click('#more-open');
+  await page.click('#gaps-open');
+  const rows = page.locator('#gaps-list li');
+  await rows.first().waitFor();
+  assert.equal(await page.locator('#more').isVisible(), false);
+  assert.match(await rows.first().innerText(), /^[МН]-\d\d.*: бракує на \d+ км/);
+  assert.match(await page.locator('#gaps-note').innerText(), /Наблизьте карту/);
+  const before = await page.locator('#gaps-note').innerText();
+  const ref = (await rows.first().innerText()).split(':')[0];
+  await rows.first().locator('button').click();
+  await page.waitForFunction((text) => document.getElementById('gaps-note').textContent !== text, before);
+  assert.ok((await rows.first().innerText()).startsWith(`${ref}:`), 'вибрана траса перша в списку');
+  assert.equal(await rows.first().locator('button').getAttribute('aria-current'), 'true');
+  await page.click('#gaps-close');
+  assert.equal(await page.locator('#gaps').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('ярлик ?go=gaps відкриває карту прогалин, а мова міняється й у списку', async () => {
+  const { page, context, errors } = await openPage(browser, `${site.url}?go=gaps&lang=en`);
+  await page.locator('#gaps-list li').filter({ hasText: 'km missing' }).first().waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

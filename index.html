@@ -110,6 +110,21 @@
         <ol id="ribbon-list"></ol>
       </section>
 
+      <section id="gaps" class="gaps" aria-label="Де бракує стовпчиків" data-i18n-aria-label="gaps.title" hidden>
+        <div class="ribbon-head">
+          <h2 data-i18n="gaps.title">Де бракує стовпчиків</h2>
+          <button id="gaps-close" type="button" class="link" data-i18n="ribbon.hide">Сховати</button>
+        </div>
+        <ul class="gaps-legend">
+          <li class="gap-none" data-i18n="gaps.legendNone">Відомих менше двох</li>
+          <li class="gap-far" data-i18n="gaps.legendFar">До стовпчика понад 20 км</li>
+          <li class="gap-covered" data-i18n="gaps.legendCovered">Стовпчики є поруч</li>
+        </ul>
+        <p id="gaps-note" class="hint" role="status"></p>
+        <ul id="gaps-list" class="suggest" aria-label="Траси" data-i18n-aria-label="common.roads" hidden></ul>
+        <p class="hint" data-i18n="gaps.hint">Стовпчики інших користувачів враховано лише там, де застосунок їх уже отримав. Записуйте тільки під час зупинки й не їдьте заради стовпчика туди, де небезпечно.</p>
+      </section>
+
 
       <form id="search" novalidate>
         <label><span class="sr-only" data-i18n="common.road">Траса</span><input id="road" placeholder="Траса, місто або адреса" data-i18n-placeholder="search.placeholder" autocomplete="off"></label>
@@ -151,6 +166,7 @@
       <p class="hint" data-saved data-i18n="install.saved" hidden>Стовпчики, записані тут, у встановленому застосунку можуть не з'явитися: iPhone зберігає їх окремо. Спершу надішліть їх у спільну базу або вивантажте файлом.</p>
     </div>
     <button type="button" id="offline-map" class="outline" hidden></button>
+    <button type="button" id="gaps-open" class="outline" data-i18n="gaps.title">Де бракує стовпчиків</button>
     <a class="menu-link" href="roads/" data-i18n="menu.roads">Усі траси України</a>
     <a class="menu-link" href="roads/contribute.html" data-i18n="menu.contribute">Додати стовпчик: як це зробити</a>
     <a id="telegram" class="menu-link" target="_blank" rel="noopener noreferrer" data-i18n="menu.telegram" hidden>Написати в Telegram</a>

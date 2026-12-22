@@ -1,6 +1,6 @@
 // Ярлики з іконки застосунку (shortcuts у manifest.webmanifest) відкривають ./?go=…
 // Дія виконується так, ніби людина натиснула відповідну кнопку.
-const BUTTONS = { locate: 'locate', drive: 'drive', post: 'at-post' };
+const BUTTONS = { locate: 'locate', drive: 'drive', post: 'at-post', gaps: 'gaps-open' };
 
 // Кнопка для параметра go і адреса без нього. Невідоме значення ігнорується, але теж прибирається.
 export function readShortcut(href) {

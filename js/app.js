@@ -17,6 +17,7 @@ import { initMenu } from './menu.js';
 import { initLocate } from './locate.js';
 import { initSearch } from './search.js';
 import { initMark } from './mark.js';
+import { initGaps } from './gaps-map.js';
 import { runShortcut } from './shortcut.js';
 import { initLang, setLang, lang, tt } from './i18n.js';
 
@@ -66,6 +67,7 @@ showLang();
 const { whereAmI } = initLocate({ map, setSheet, result, section });
 const search = initSearch({ map, setSheet, result, section });
 initMark({ map, marks, setSheet, result, section, saved, whereAmI });
+initGaps({ map, setSheet, result, section });
 const renderMapButton = initMapButton({ show: result.show, ...ownMap });
 
 saved.renderSaved();

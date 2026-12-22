@@ -2,9 +2,9 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-1087d3825f';
+const CACHE = 'trasa247-cb453889d3';
 const SHELL = [
-  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/geocode.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/sos.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/errors.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
+  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/gaps.js', 'js/gaps-map.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/geocode.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/sos.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/errors.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
   'manifest.webmanifest', 'icon.svg',
 ];

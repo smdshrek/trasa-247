@@ -283,6 +283,18 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
 #ribbon-list [aria-current="true"] { background: rgba(255, 204, 0, .25); }
 #ribbon-list [aria-current="true"] .plate { transform: scale(1.15); }
 
+/* Карта «де бракує стовпчиків»: ті самі кольори, що й у js/gaps-map.js */
+.gaps { display: grid; gap: 8px; }
+.gaps h2 { margin: 0 auto 0 0; font-size: 1rem; }
+#gaps-list [aria-current="true"] { background: var(--yellow); }
+#gaps-list [aria-current="true"] * { color: #17211b; }
+.gaps-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; }
+.gaps-legend li { display: flex; align-items: center; gap: 6px; }
+.gaps-legend li::before { content: ""; width: 18px; height: 5px; border-radius: 3px; background: currentColor; }
+.gaps-legend .gap-none::before { background: #c62828; }
+.gaps-legend .gap-far::before { background: #ef6c00; }
+.gaps-legend .gap-covered::before { background: #2e7d32; }
+
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 /* Стрілка показує, що блок розгортається: без неї «Написати розробнику» схоже на звичайний підзаголовок. */
 summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border: solid var(--green-ink); border-width: 0 3px 3px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .15s; }

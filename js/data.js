@@ -286,6 +286,15 @@ export async function roadsInView({ south, west, north, east }, zoom) {
 // Уся геометрія траси.
 export const roadLines = async (ref) => ((await allRoads()).get(ref) ?? []).map((box) => box.line);
 
+// Дороги державного значення з відомими стовпчиками, для карти прогалин. length: км, якщо пораховані заздалегідь.
+export async function gapRoads() {
+  const [roads, posts, starts, names] = await Promise.all([stateRoads(), allPosts(), allStarts().catch(() => ({})), allNames().catch(() => ({}))]);
+  const known = Map.groupBy ? Map.groupBy(posts, (p) => p.ref) : posts.reduce((map, p) => map.set(p.ref, [...(map.get(p.ref) ?? []), p]), new Map());
+  return [...roads]
+    .filter(([ref]) => 'МНРТ'.includes(ref[0]))
+    .map(([ref, boxes]) => ({ ref, name: names[ref], lines: boxes.map((box) => box.line), posts: known.get(ref) ?? [], length: starts[ref]?.[2] }));
+}
+
 // Найближчий по прямій стовпчик із номером траси: відповідь, коли дороги поруч немає.
 export async function nearestPost(position, radius = 10000) {
   let best = null;

@@ -1,13 +1,14 @@
 // Режим водіння: кілометр великими цифрами, поки телефон їде, і SOS.
 // Демонстрація показує той самий екран на вигаданій поїздці по М-06.
 import { buildGraph, locateWith, haversine, nextPost } from './geo.js';
-import { roadsAt, surroundings, mapUrl } from './data.js';
+import { roadsAt, surroundings } from './data.js';
+import { sosText, WEAK } from './sos.js';
 import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
 import { approxOf } from './result.js';
-import { t, speed as kmh, decimal, rescueRef } from './i18n.js';
+import { t, speed as kmh, decimal } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,6 +21,8 @@ export function initDrive(button, posts) {
   let latest = null;
   let busy = false;
   let here = null; // останнє відоме місце для SOS
+  let good = null; // останнє точне місце: коли сигнал слабне, SOS називає і його
+  let place = null; // місце, яке саме опрацьовуємо: стане here, коли знайдемо трасу й кілометр
   let area = null; // граф доріг навколо, щоб не будувати його щосекунди
   let last = null; // з чим порівнюємо, щоб знати напрямок
   let direction = 0;
@@ -145,12 +148,14 @@ export function initDrive(button, posts) {
     const now = Date.now();
     speed = Number.isFinite(reported) ? reported : fix ? haversine(fix, position) / Math.max(1, (now - fix.time) / 1000) : 0;
     fix = { ...position, time: now };
-    $('drive-speed').textContent = accuracy > 100 ? '' : kmh(Math.round(speed * 3.6));
+    $('drive-speed').textContent = accuracy > WEAK ? '' : kmh(Math.round(speed * 3.6));
     // Перерахунок після вибору траси не робить старе місце свіжим.
     lastCoords = { latitude: lat, longitude: lon, accuracy, speed, time: time ?? now };
-    here = { ...position, ref: null, km: null, time: lastCoords.time };
+    place = { ...position, accuracy, ref: null, km: null, alternative: null, approx: null, time: lastCoords.time };
+    // Перше місце годиться для SOS одразу, а далі до кінця розрахунку краще попереднє, з трасою.
+    here ??= place;
     const point = { position, accuracy, time: lastCoords.time };
-    if (accuracy > 100) {
+    if (accuracy > WEAK) {
       spot = { ...point, ref: null };
       clear();
       showOthers([]);
@@ -171,7 +176,7 @@ export function initDrive(button, posts) {
       const { ways, posts } = await surroundings(position, ref);
       area = { ref, center: position, graph: buildGraph(ways), posts, shared: sharedCount() };
     }
-    here.ref = ref;
+    place.ref = ref;
     // Не чекаємо сервер: коли прийдуть нові стовпчики, наступне місце порахуємо вже з ними.
     loadNear(position, ref);
     let found = locateWith(area.graph, position, area.posts, area.made);
@@ -185,10 +190,12 @@ export function initDrive(button, posts) {
       clear(ref);
       return status(t('drive.noPosts'));
     }
-    here.km = Math.round(found.km * 10) / 10;
+    place.km = Math.round(found.km * 10) / 10;
+    place.alternative = found.sure ? null : found.alternative;
+    place.approx = approxOf(found.post);
     $('drive-road').textContent = ref;
-    km(decimal(here.km.toFixed(1)));
-    approximate(approxOf(found.post));
+    km(decimal(place.km.toFixed(1)));
+    approximate(place.approx);
     status(found.sure || found.alternative === null ? '' : t('drive.direction', { alt: found.alternative.toFixed(1) }));
     showNext(ref, found.km, found.sure);
   }
@@ -227,6 +234,8 @@ export function initDrive(button, posts) {
       const coords = latest;
       latest = null;
       await read(coords).catch((error) => status(error.message));
+      here = place;
+      if (here.accuracy <= WEAK) good = here;
     }
     busy = false;
   }
@@ -239,7 +248,7 @@ export function initDrive(button, posts) {
   function open() {
     $('drive-view').hidden = false;
     $('sos-card').hidden = true;
-    area = last = here = fix = demoStart = chosen = lastCoords = spot = null;
+    area = last = here = good = fix = demoStart = chosen = lastCoords = spot = null;
     closeMark();
     note('');
     speed = direction = 0;
@@ -276,7 +285,8 @@ export function initDrive(button, posts) {
         latest = coords;
         process();
       },
-      () => status(t('drive.noAccess')),
+      // Без дозволу чекати нема чого, а після інших збоїв браузер шукає місце далі.
+      (error) => status(t(error.code === error.PERMISSION_DENIED ? 'drive.noAccess' : 'drive.noSignal')),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 },
     );
     // Старий кілометр не повинен виглядати як теперішній.
@@ -371,15 +381,6 @@ export function initDrive(button, posts) {
     }
   }
 
-  function sosText() {
-    if (demoStart !== null) return t('sos.demo');
-    if (!here) return t('sos.unknown');
-    const place = { lat: here.lat.toFixed(5), lon: here.lon.toFixed(5), url: mapUrl(here) };
-    if (!here.ref) return t('sos.place', place);
-    const ref = rescueRef(here.ref);
-    return here.km === null ? t('sos.road', { ref, ...place }) : t('sos.roadKm', { ref, km: here.km.toFixed(1), ...place });
-  }
-
   function showVoice() {
     $('drive-voice').hidden = !voice.supported;
     $('drive-voice').setAttribute('aria-pressed', String(voice.on));
@@ -409,7 +410,7 @@ export function initDrive(button, posts) {
   });
   $('drive-sos').addEventListener('click', () => {
     closeMark();
-    $('sos-text').textContent = sosText();
+    $('sos-text').textContent = demoStart !== null ? t('sos.demo') : sosText(here, good);
     $('sos-share').textContent = t(navigator.share ? 'sos.send' : 'sos.copy');
     // У демонстрації нікуди не дзвонимо й нічого не надсилаємо.
     $('sos-call').hidden = $('sos-share').hidden = demoStart !== null;

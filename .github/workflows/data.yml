@@ -7,6 +7,8 @@ on:
   schedule:
     # Щотижня: публічний сервер OpenStreetMap буває перевантажений, тоді вийде наступного разу.
     - cron: '17 2 * * 1' # понеділок
+    # Решта днів: лише повтор, якщо попередній запуск не вдався (див. job retry).
+    - cron: '17 2 * * 0,2-6'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,29 @@ concurrency:
   group: data
 
 jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.last.outputs.needed }}
+    steps:
+      - id: last
+        run: |
+          needed=true
+          if [ "$SCHEDULE" = '17 2 * * 0,2-6' ]; then
+            # Якщо дізнатися не вдалося, краще оновити зайвий раз.
+            last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow data.yml --status completed --limit 1 --json conclusion --jq '.[0].conclusion' || echo unknown)
+            echo "Попередній запуск: $last"
+            if [ "$last" = success ]; then needed=false; fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
+
   update:
+    needs: retry
+    if: needs.retry.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

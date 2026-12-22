@@ -144,7 +144,9 @@ export function initMark({ map, marks, setSheet, result, section, saved, whereAm
         track({ ...position, accuracy, mode: 'mark' });
         openMark(position, { accuracy, gps: [position.lat, position.lon] }, tt('mark.whatWritten'), tt('mark.placeKept', { m: accuracy }));
       },
-      () => show(tt('common.noGeoAccess'), tt('mark.noGeo')),
+      (error) => (error.code === error.PERMISSION_DENIED
+        ? show(tt('common.noGeoAccess'), tt('mark.noGeo'))
+        : show(tt('common.noFix'), tt('mark.retry'))),
       { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 },
     );
   });

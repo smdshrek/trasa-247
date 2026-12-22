@@ -32,3 +32,11 @@ test('після всіх кіл помилка називає дзеркало,
   );
   assert.deepEqual(waits.filter((s) => s > 5), [30, 60]);
 });
+
+test('порожня відповідь дзеркала рахується невдачею', async () => {
+  const answers = [answer({ elements: [] }), answer({}), answer({ elements: [7] })];
+  let calls = 0;
+  const fetchImpl = async () => answers[calls++];
+  assert.deepEqual(await overpass('q', { mirrors: ['https://a.test/x', 'https://b.test/x'], fetchImpl, ...quiet }), [7]);
+  assert.equal(calls, 3);
+});

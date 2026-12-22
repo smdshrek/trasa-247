@@ -581,3 +581,42 @@ test('перемикання мови перекладає вже показан
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('SOS у режимі водіння: коли GPS слабшає, у тексті лишається остання точна траса', async () => {
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST });
+  await page.click('#drive');
+  await page.locator('#drive-road').filter({ hasText: 'М-03' }).waitFor();
+  await page.locator('#drive-km').filter({ hasText: /\d/ }).waitFor();
+  await page.click('#drive-sos');
+  assert.match(await page.locator('#sos-text').innerText(), /^Траса М-03, 2\d\.\d км\. Координати/);
+  await page.click('#sos-close');
+  await context.setGeolocation({ ...POST, accuracy: 500 });
+  await page.locator('#drive-status').filter({ hasText: 'Сигнал GPS слабкий' }).waitFor();
+  await page.click('#drive-sos');
+  const text = await page.locator('#sos-text').innerText();
+  assert.match(text, /похибка координат близько 500 м/);
+  assert.match(text, /Останнє точне місце \(1 хв тому\): Траса М-03, 2\d\.\d км/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('довгий пошук GPS не називається забороною доступу', async () => {
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST });
+  const fail = (code) => page.evaluate((c) => {
+    const answer = (_, failed) => failed({ code: c, PERMISSION_DENIED: 1 });
+    navigator.geolocation.getCurrentPosition = answer;
+    navigator.geolocation.watchPosition = answer;
+  }, code);
+  for (const [code, there, driving] of [[3, 'Не вдалося визначити місце', 'шукаю далі'], [1, 'Немає доступу до геолокації', 'Немає доступу']]) {
+    await fail(code);
+    await page.click('#locate');
+    await result(page).filter({ hasText: there }).waitFor();
+    await page.click('#at-post');
+    await result(page).filter({ hasText: there }).waitFor();
+    await page.click('#drive');
+    await page.locator('#drive-status').filter({ hasText: driving }).waitFor();
+    await page.click('#drive-exit');
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});

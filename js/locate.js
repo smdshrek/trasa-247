@@ -122,7 +122,9 @@ export function initLocate({ map, setSheet, result, section }) {
         map.setView([coords.latitude, coords.longitude], 14);
         whereAmI({ lat: coords.latitude, lon: coords.longitude }, coords);
       },
-      () => show(tt('common.noGeoAccess'), tt('locate.allow')),
+      (error) => (error.code === error.PERMISSION_DENIED
+        ? show(tt('common.noGeoAccess'), tt('locate.allow'))
+        : show(tt('common.noFix'), tt('locate.retry'))),
       { enableHighAccuracy: true, timeout: 30000 },
     );
   });

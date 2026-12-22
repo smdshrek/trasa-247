@@ -24,6 +24,8 @@ export async function overpass(query, { mirrors = MIRRORS, rounds = 4, fetchImpl
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const json = await response.json();
         if (json.remark) throw new Error(json.remark);
+        // Дзеркало без даних про країну відповідає порожнім списком: жоден наш запит такого не чекає.
+        if (!json.elements?.length) throw new Error('порожня відповідь');
         return json.elements;
       } catch (error) {
         lastError = new Error(`${new URL(url).host}: ${error.message}`, { cause: error });

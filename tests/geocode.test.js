@@ -168,6 +168,27 @@ test('на дорозі без номера показуємо вулицю й �
   assert.deepEqual(other.nearest, { title: 'Тролейбусна вулиця, 7', meters: 20 });
 });
 
+test('проїзд, підписаний лише російською, не дає російської назви вулиці', async () => {
+  const address = { road: 'Научная улица', city: 'Львів', state: 'Львівська область' };
+  const lane = { lat: '49.8021', lon: '24.0075', category: 'highway', type: 'service', addresstype: 'road', name: '', namedetails: { 'name:ru': 'Научная улица' }, address };
+  const bank = { ...lane, category: 'amenity', type: 'bank', addresstype: 'amenity', namedetails: { name: 'Банк' }, address: { ...address, house_number: '64' } };
+  const street = { ...lane, type: 'secondary', namedetails: { name: 'Наукова вулиця', 'name:ru': 'Научная улица' }, address: { ...address, road: 'Наукова вулиця' } };
+  const houses = [home('Наукова вулиця', '5', 50)];
+  const ask = (at, road, list) => lab((url) => (url.host !== 'geo.example' ? { features: list } : url.searchParams.get('zoom') === '17' ? road : at)).geocoder.reverse(point);
+  for (const [at, road] of [[lane, lane], [bank, lane], [bank, street]]) {
+    const place = await ask(at, road, houses);
+    assert.equal(place.title, 'Наукова вулиця, 5');
+    assert.equal(place.detail, 'Львів, Львівська область');
+    assert.equal(place.nearest.meters, 50);
+  }
+  // Будинків поруч немає: називаємо лише місто.
+  const bare = await ask(lane, lane, []);
+  assert.deepEqual([bare.title, bare.detail], ['Львів', 'Львівська область']);
+  // Місцева назва лишається, якою є.
+  const local = { ...lane, namedetails: { name: 'Научная улица' } };
+  assert.equal((await ask(local, local, [])).title, 'Научная улица');
+});
+
 test('підказки під час набору йдуть у Photon, а коли він мовчить, у Nominatim', async () => {
   const hosts = [];
   const fail = { photon: false };

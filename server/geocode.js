@@ -176,6 +176,16 @@ export function nearestHouse(features, point, street = '') {
   return houses[0] ?? null;
 }
 
+// Деякі проїзди в OpenStreetMap підписані лише російською (є name:ru, а name і name:uk немає), і Nominatim
+// віддає «Научная улица» замість «Наукова вулиця». Таку назву не показуємо. Місцеву назву (name) не чіпаємо.
+const RUSSIAN = /[ыэъё]|(^|\s)(улица|переулок|площадь|шоссе|набережная|проезд)(\s|$)/iu;
+function foreignRoad(item) {
+  const names = item?.namedetails ?? {};
+  if (item?.category === 'highway' && Object.keys(names).length && !names.name && !names['name:uk']) return true;
+  const road = first(item?.address?.road, item?.address?.pedestrian);
+  return RUSSIAN.test(road) && names.name !== road;
+}
+
 // Відповідь або null, коли сервіс не встиг чи відмовив.
 function within(promise, ms) {
   let timer;
@@ -283,13 +293,19 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
       if (hit && now() - hit.at < TTL) return hit.value;
 
       const item = await lookup('18');
-      const place = item && !item.error ? shape(item) : null;
+      const foreign = foreignRoad(item);
+      const a = item?.address ?? {};
+      const town = townOf(a);
+      const around = unique([town, first(a.county, a.state_district), first(a.state)]);
+      let place = item && !item.error ? shape(item) : null;
+      // Назва вулиці непридатна: поки знаємо лише населений пункт.
+      if (place && foreign) place = { ...place, title: around[0] ?? '', detail: around.slice(1).join(', '), kind: 'town', zoom: ZOOM.town };
       if (!place) {
         remember(key, null);
         return null;
       }
-      const result = { ...place, town: townOf(item.address ?? {}) };
-      if (place.kind === 'house' || item.address?.house_number) {
+      const result = { ...place, town };
+      if (!foreign && (place.kind === 'house' || a.house_number)) {
         remember(key, result);
         return result;
       }
@@ -298,15 +314,18 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
         item.category === 'highway' ? item : within(lookup('17'), HOUSE_WAIT),
         within(askPhoton(`/reverse?${new URLSearchParams({ ...at, layer: 'house', radius: String(HOUSE_RADIUS / 1000), limit: '50' })}`), HOUSE_WAIT),
       ]);
-      const street = road?.category === 'highway' ? shape(road) : null;
+      const street = road?.category === 'highway' && !foreignRoad(road) ? shape(road) : null;
       if (street) Object.assign(result, street, { town: townOf(road.address ?? {}) || result.town });
       // Photon називає вулиці місцевою мовою, тому порівнюємо з місцевою назвою, а показуємо мовою людини.
-      const house = nearestHouse(houses?.features, { lat, lon }, street ? first(road.namedetails?.name, street.title) : first(item.address?.road));
+      const known = street ? first(road.namedetails?.name, street.title) : foreign ? '' : first(a.road);
+      const house = nearestHouse(houses?.features, { lat, lon }, known);
       if (house) {
-        const title = `${house.same ? first(street?.title, item.address?.road) : house.street}, ${house.number}`;
-        if (house.same) Object.assign(result, { title, kind: 'house', zoom: ZOOM.house });
+        const title = `${house.same ? first(street?.title, a.road) : house.street}, ${house.number}`;
+        // Своєї вулиці не знаємо: беремо ту, на якій стоїть найближчий будинок.
+        if (house.same || !known) Object.assign(result, { title, kind: 'house', zoom: ZOOM.house }, !known && { detail: around.join(', ') });
         result.nearest = { title, meters: house.meters };
       }
+      if (!result.title) return null;
       // Неповну відповідь (сервіс не встиг) не запам'ятовуємо: наступного разу спробуємо знову.
       if (road && houses) remember(key, result);
       return result;

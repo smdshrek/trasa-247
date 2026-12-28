@@ -4,6 +4,8 @@
 // з назвою застосунку в User-Agent і з кешем, щоб однакові запити не повторювалися.
 // Тексту запитів і координат не записуємо ніде: кеш лише в пам'яті й живе добу.
 
+import { isRussian, latin, localFeature, localItem, localName } from './names.js';
+
 const DEFAULT_URL = 'https://nominatim.openstreetmap.org';
 // Photon доповнює останнє слово під час набору, чого Nominatim не вміє. Дані ті самі, з OpenStreetMap.
 const PHOTON_URL = 'https://photon.komoot.io';
@@ -162,28 +164,19 @@ const metersBetween = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.
 const sameStreet = (name) => String(name ?? '').normalize('NFC').toLowerCase().replace(/[’ʼ`]/g, "'").split(/\s+/).filter(Boolean).sort().join(' ');
 
 // Найближчий будинок із номером серед відповідей Photon. Спершу на вулиці, де стоїть людина (street),
-// і лише коли на ній у радіусі нічого немає, на будь-якій іншій. {street, number, meters, same} або null.
-export function nearestHouse(features, point, street = '') {
+// і лише коли на ній у радіусі нічого немає, на будь-якій іншій. streets: усі відомі назви своєї вулиці. {street, number, meters, same} або null.
+export function nearestHouse(features, point, streets = []) {
+  const own = streets.filter(Boolean).map(sameStreet);
   const houses = (Array.isArray(features) ? features : [])
     .map((feature) => {
       const p = feature?.properties ?? {};
       const [lon, lat] = feature?.geometry?.coordinates ?? [];
       if (p.countrycode !== 'UA' || !p.street || !p.housenumber || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-      return { street: p.street, number: String(p.housenumber), meters: Math.round(metersBetween(point, { lat, lon })), same: !!street && sameStreet(p.street) === sameStreet(street) };
+      return { street: p.street, number: String(p.housenumber), meters: Math.round(metersBetween(point, { lat, lon })), same: own.includes(sameStreet(p.street)) };
     })
-    .filter((house) => house && house.meters <= HOUSE_RADIUS)
+    .filter((house) => house && house.meters <= HOUSE_RADIUS && (house.same || !isRussian(house.street)))
     .sort((a, b) => b.same - a.same || a.meters - b.meters);
   return houses[0] ?? null;
-}
-
-// Деякі проїзди в OpenStreetMap підписані лише російською (є name:ru, а name і name:uk немає), і Nominatim
-// віддає «Научная улица» замість «Наукова вулиця». Таку назву не показуємо. Місцеву назву (name) не чіпаємо.
-const RUSSIAN = /[ыэъё]|(^|\s)(улица|переулок|площадь|шоссе|набережная|проезд)(\s|$)/iu;
-function foreignRoad(item) {
-  const names = item?.namedetails ?? {};
-  if (item?.category === 'highway' && Object.keys(names).length && !names.name && !names['name:uk']) return true;
-  const road = first(item?.address?.road, item?.address?.pedestrian);
-  return RUSSIAN.test(road) && names.name !== road;
 }
 
 // Відповідь або null, коли сервіс не встиг чи відмовив.
@@ -235,12 +228,33 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
   async function cached(key, load) {
     const hit = cache.get(key);
     if (hit && now() - hit.at < TTL) return hit.value;
-    const value = await load();
-    remember(key, value);
+    // Неповну відповідь (load викликав partial) не запам'ятовуємо.
+    let whole = true;
+    const value = await load(() => (whole = false));
+    if (whole) remember(key, value);
     return value;
   }
 
   const languageOf = (lang) => (LANGS.includes(lang) ? lang : 'uk');
+
+  // Результати Nominatim мовою людини. Адреси, для яких відома лише російська назва вулиці, пропускаємо.
+  const shapeAll = (list, language) =>
+    (Array.isArray(list) ? list : [])
+      .map((raw) => localItem(raw, language))
+      .filter(({ foreign }) => !foreign)
+      .map(({ item }) => shape(item))
+      .filter(Boolean);
+
+  // Photon знає лише місцеву назву (у Криму часто російську). Українську для таких результатів питаємо в Nominatim.
+  async function shapeFeatures(features, language) {
+    const list = (Array.isArray(features) ? features : []).filter((f) => f?.properties?.countrycode === 'UA').map((f) => ({ ...localFeature(f, language), id: `${f.properties.osm_type}${f.properties.osm_id}` }));
+    const ids = unique(list.filter(({ foreign, id }) => foreign && /^[NWR]\d+$/.test(id)).map(({ id }) => id));
+    if (!ids.length) return { items: list.filter(({ foreign }) => !foreign).map(({ feature }) => shapePhoton(feature)), full: true };
+    const params = new URLSearchParams({ osm_ids: ids.join(','), format: 'jsonv2', addressdetails: '1', namedetails: '1', 'accept-language': language });
+    const found = await within(ask(`/lookup?${params}`), HOUSE_WAIT);
+    const byId = new Map((Array.isArray(found) ? found : []).map((raw) => [`${String(raw.osm_type).charAt(0).toUpperCase()}${raw.osm_id}`, raw]));
+    return { items: list.map(({ foreign, feature, id }) => (foreign ? shapeAll([byId.get(id)].filter(Boolean), language)[0] : shapePhoton(feature))), full: !!found };
+  }
 
   // Пошук за текстом: до 7 результатів. near: {lat, lon} наближеного місця людини (необов'язково).
   const search = (text, { near = null, lang = 'uk' } = {}) => {
@@ -250,10 +264,10 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
     const box = viewbox(near);
     const key = `s|${language}|${box}|${q.toLowerCase()}`;
     return cached(key, async () => {
-      const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', 'accept-language': language, countrycodes: 'ua', limit: '8', dedupe: '1' });
+      const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', 'accept-language': language, countrycodes: 'ua', limit: '8', dedupe: '1', namedetails: '1' });
       if (box) params.set('viewbox', box);
       const list = await ask(`/search?${params}`);
-      return dedupe((Array.isArray(list) ? list : []).map(shape).filter(Boolean)).slice(0, 7);
+      return dedupe(shapeAll(list, language)).slice(0, 7);
     });
   };
 
@@ -266,7 +280,7 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
       if (q.length < 3) return Promise.resolve([]);
       const language = languageOf(lang);
       const key = `g|${language}|${near ? `${round(near.lat)},${round(near.lon)}` : ''}|${q.toLowerCase()}`;
-      return cached(key, async () => {
+      return cached(key, async (partial) => {
         const params = new URLSearchParams({ q, limit: '12', bbox: '22,44,41,53' });
         if (language === 'en') params.set('lang', 'en');
         if (near) {
@@ -275,7 +289,9 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
         }
         try {
           const data = await askPhoton(`/api/?${params}`);
-          return dedupe((Array.isArray(data?.features) ? data.features : []).map(shapePhoton).filter(Boolean)).slice(0, 7);
+          const { items, full } = await shapeFeatures(data?.features, language);
+          if (!full) partial();
+          return dedupe(items.filter(Boolean)).slice(0, 7);
         } catch (error) {
           if (error instanceof Busy) throw error;
           return search(text, { near, lang });
@@ -292,14 +308,14 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
       const hit = cache.get(key);
       if (hit && now() - hit.at < TTL) return hit.value;
 
-      const item = await lookup('18');
-      const foreign = foreignRoad(item);
-      const a = item?.address ?? {};
+      const raw = await lookup('18');
+      const { item, foreign } = localItem(raw, language);
+      const a = item.address;
       const town = townOf(a);
       const around = unique([town, first(a.county, a.state_district), first(a.state)]);
-      let place = item && !item.error ? shape(item) : null;
-      // Назва вулиці непридатна: поки знаємо лише населений пункт.
-      if (place && foreign) place = { ...place, title: around[0] ?? '', detail: around.slice(1).join(', '), kind: 'town', zoom: ZOOM.town };
+      let place = raw && !raw.error ? shape(item) : null;
+      // Придатної назви вулиці немає: поки знаємо лише населений пункт.
+      if (raw && !raw.error && foreign) place = { lat: Number(raw.lat), lon: Number(raw.lon), title: around[0] ?? '', detail: around.slice(1).join(', '), kind: 'town', zoom: ZOOM.town };
       if (!place) {
         remember(key, null);
         return null;
@@ -311,18 +327,20 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
       }
       // Найближчим об'єктом міг бути кіоск із сусідньої вулиці, тож саму вулицю питаємо окремо (zoom 17).
       const [road, houses] = await Promise.all([
-        item.category === 'highway' ? item : within(lookup('17'), HOUSE_WAIT),
+        raw.category === 'highway' ? raw : within(lookup('17'), HOUSE_WAIT),
         within(askPhoton(`/reverse?${new URLSearchParams({ ...at, layer: 'house', radius: String(HOUSE_RADIUS / 1000), limit: '50' })}`), HOUSE_WAIT),
       ]);
-      const street = road?.category === 'highway' && !foreignRoad(road) ? shape(road) : null;
-      if (street) Object.assign(result, street, { town: townOf(road.address ?? {}) || result.town });
-      // Photon називає вулиці місцевою мовою, тому порівнюємо з місцевою назвою, а показуємо мовою людини.
-      const known = street ? first(road.namedetails?.name, street.title) : foreign ? '' : first(a.road);
+      const own = localItem(road, language);
+      const street = road?.category === 'highway' && !own.foreign ? shape(own.item) : null;
+      if (street) Object.assign(result, street, { town: townOf(own.item.address) || town });
+      // Photon називає вулиці місцевою мовою, тому порівнюємо з усіма назвами вулиці, а показуємо мовою людини.
+      const names = road?.namedetails ?? {};
+      const known = street ? [names.name, names['name:uk'], names['name:ru'], street.title] : foreign ? [] : [first(a.road)].filter(Boolean);
       const house = nearestHouse(houses?.features, { lat, lon }, known);
       if (house) {
-        const title = `${house.same ? first(street?.title, a.road) : house.street}, ${house.number}`;
+        const title = `${house.same ? first(street?.title, a.road) : localName(house.street, language)}, ${language === 'en' ? latin(house.number) : house.number}`;
         // Своєї вулиці не знаємо: беремо ту, на якій стоїть найближчий будинок.
-        if (house.same || !known) Object.assign(result, { title, kind: 'house', zoom: ZOOM.house }, !known && { detail: around.join(', ') });
+        if (house.same || !known.length) Object.assign(result, { title, kind: 'house', zoom: ZOOM.house }, !known.length && { detail: around.join(', ') });
         result.nearest = { title, meters: house.meters };
       }
       if (!result.title) return null;

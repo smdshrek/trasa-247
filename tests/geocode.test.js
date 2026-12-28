@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanQuery, shape, shapePhoton, dedupe, makeGeocoder, nearestHouse } from '../server/geocode.js';
+import { latin, localName, isRussian } from '../server/names.js';
 import worker from '../server/worker.js';
 import { localDb } from '../server/local.mjs';
 
@@ -131,9 +132,9 @@ const home = (street, housenumber, north) => feature({ osm_key: 'building', stre
 
 test('найближчий будинок: спершу на своїй вулиці, далекі й без номера не беремо', () => {
   const list = [home('Тролейбусна вулиця', '7', 20), home('вулиця Наукова', '5', 60), home('Наукова вулиця', '3', 90), home('Наукова вулиця', undefined, 5)];
-  assert.deepEqual(nearestHouse(list, point, 'Наукова вулиця'), { street: 'вулиця Наукова', number: '5', meters: 60, same: true });
-  assert.equal(nearestHouse(list, point, 'вулиця Інша').number, '7');
-  assert.equal(nearestHouse([home('Наукова вулиця', '5', 400)], point, 'Наукова вулиця'), null);
+  assert.deepEqual(nearestHouse(list, point, ['Наукова вулиця']), { street: 'вулиця Наукова', number: '5', meters: 60, same: true });
+  assert.equal(nearestHouse(list, point, ['вулиця Інша']).number, '7');
+  assert.equal(nearestHouse([home('Наукова вулиця', '5', 400)], point, ['Наукова вулиця']), null);
   assert.equal(nearestHouse(undefined, point), null);
 });
 
@@ -184,9 +185,42 @@ test('проїзд, підписаний лише російською, не д�
   // Будинків поруч немає: називаємо лише місто.
   const bare = await ask(lane, lane, []);
   assert.deepEqual([bare.title, bare.detail], ['Львів', 'Львівська область']);
-  // Місцева назва лишається, якою є.
+  // Навіть коли російська назва записана як основна.
   const local = { ...lane, namedetails: { name: 'Научная улица' } };
-  assert.equal((await ask(local, local, [])).title, 'Научная улица');
+  assert.equal((await ask(local, local, [])).title, 'Львів');
+  // Є українська: беремо її, а номер впізнаємо за місцевою назвою.
+  const both = { ...lane, namedetails: { name: 'Киевская улица', 'name:uk': 'Київська вулиця' }, address: { ...address, road: 'Київська вулиця' } };
+  assert.equal((await ask(both, both, [home('Киевская улица', '7', 30)])).title, 'Київська вулиця, 7');
+});
+
+test('англійська назва складається з української, російська не показується', () => {
+  assert.equal(localName('вулиця Івана Чендея', 'en'), 'Ivana Chendeia Street');
+  assert.equal(localName('Майдан Героїв', 'en'), 'Heroiv Square');
+  assert.equal(localName('Республіка Крим', 'uk'), 'Автономна Республіка Крим');
+  assert.equal(localName('Naukova Street', 'en'), 'Naukova Street');
+  assert.equal(localName('вулиця Івана Чендея', 'uk'), 'вулиця Івана Чендея');
+  for (const [from, to] of [['Згорани', 'Zghorany'], ['Знам’янка', 'Znamianka'], ['Їжакевича', 'Yizhakevycha'], ['Юрій', 'Yurii'], ['Щастя', 'Shchastia'], ['7-Б', '7-B']]) assert.equal(latin(from), to);
+  for (const name of ['Научная улица', 'Киевская', 'Kievskaya Street', 'Ekaterininskaya Street']) assert.ok(isRussian(name), name);
+  for (const name of ['вулиця Святого Миколая', 'Наукова вулиця', 'проспект Кірова', 'Київська', 'набережна Дуная', 'Kyivska Street', 'проїзд Тихий']) assert.ok(!isRussian(name), name);
+});
+
+test('англійською вулиця без англійської назви й номер будинку пишуться латинкою', async () => {
+  const road = { lat: '48.62', lon: '22.29', category: 'highway', type: 'residential', addresstype: 'road', name: 'вулиця Івана Чендея', namedetails: { name: 'вулиця Івана Чендея' }, address: { road: 'вулиця Івана Чендея', city: 'Uzhhorod' } };
+  const { geocoder } = lab((url) => (url.host !== 'geo.example' ? { features: [home('вулиця Івана Чендея', '7-Б', 40)] } : road));
+  assert.equal((await geocoder.reverse(point, { lang: 'en' })).title, 'Ivana Chendeia Street, 7-B');
+});
+
+test('підказка з російською назвою отримує українську з Nominatim, а без неї зникає', async () => {
+  const found = (id, names, road) => ({ osm_type: 'way', osm_id: id, lat: '44.95', lon: '34.1', category: 'highway', type: 'primary', addresstype: 'road', name: road, namedetails: names, address: { road, city: 'Сімферополь' } });
+  const street = (osm_id, name) => feature({ osm_key: 'highway', osm_value: 'primary', osm_type: 'W', osm_id, name, city: 'Сімферополь' });
+  const { geocoder, calls } = lab((url) =>
+    url.host === 'geo.example'
+      ? [found(1, { name: 'Киевская улица', 'name:uk': 'Київська вулиця' }, 'Київська вулиця'), found(2, { name: 'Екатерининская улица' }, 'Екатерининская улица')]
+      : { features: [street(1, 'Киевская улица'), street(2, 'Екатерининская улица'), street(3, 'Поштова вулиця')] },
+  );
+  assert.deepEqual((await geocoder.suggest('Сімферополь вулиця')).map((r) => r.title), ['Київська вулиця', 'Поштова вулиця']);
+  assert.equal(calls[1].url.pathname, '/lookup');
+  assert.equal(calls[1].url.searchParams.get('osm_ids'), 'W1,W2');
 });
 
 test('підказки під час набору йдуть у Photon, а коли він мовчить, у Nominatim', async () => {

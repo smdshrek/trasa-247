@@ -128,6 +128,8 @@ export default {
   'locate.orNote': 'Or km {alt}: direction unknown',
   'locate.offRoad': 'You are not on a numbered road',
   'locate.address': 'Place: {address}.',
+  'locate.addressNear': 'Place: {address} (nearest building, about {meters} m away).',
+  'locate.addressOther': 'Place: {address}. Nearest building: {house} (about {meters} m away).',
   'locate.noRoad': 'No numbered road within 150 m. There is no kilometre here.',
   'locate.nearPost': 'Nearby: km post {ref}, km {km} ({distance} km in a straight line)',
   'locate.otherRoad': 'No numbered road within 150 m. That km post is on another road.',

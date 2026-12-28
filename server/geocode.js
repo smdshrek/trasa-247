@@ -153,6 +153,38 @@ export function shapePhoton(feature) {
   return { title, detail: detail.filter((part) => part && part !== title).join(', '), lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, kind: type, zoom: ZOOM[type] ?? 14 };
 }
 
+// Найближчий будинок шукаємо в цьому радіусі: людина на дорозі, а будинки стоять осторонь.
+const HOUSE_RADIUS = 200; // м
+const HOUSE_WAIT = 4000; // мс: довше адресу не затримуємо, показуємо саму вулицю
+
+const metersBetween = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180));
+// «вулиця Наукова» і «Наукова вулиця» це та сама вулиця.
+const sameStreet = (name) => String(name ?? '').normalize('NFC').toLowerCase().replace(/[’ʼ`]/g, "'").split(/\s+/).filter(Boolean).sort().join(' ');
+
+// Найближчий будинок із номером серед відповідей Photon. Спершу на вулиці, де стоїть людина (street),
+// і лише коли на ній у радіусі нічого немає, на будь-якій іншій. {street, number, meters, same} або null.
+export function nearestHouse(features, point, street = '') {
+  const houses = (Array.isArray(features) ? features : [])
+    .map((feature) => {
+      const p = feature?.properties ?? {};
+      const [lon, lat] = feature?.geometry?.coordinates ?? [];
+      if (p.countrycode !== 'UA' || !p.street || !p.housenumber || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      return { street: p.street, number: String(p.housenumber), meters: Math.round(metersBetween(point, { lat, lon })), same: !!street && sameStreet(p.street) === sameStreet(street) };
+    })
+    .filter((house) => house && house.meters <= HOUSE_RADIUS)
+    .sort((a, b) => b.same - a.same || a.meters - b.meters);
+  return houses[0] ?? null;
+}
+
+// Відповідь або null, коли сервіс не встиг чи відмовив.
+function within(promise, ms) {
+  let timer;
+  const late = new Promise((done) => {
+    timer = setTimeout(done, ms, null);
+  });
+  return Promise.race([promise.catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+
 export class Busy extends Error {}
 
 // Окремий екземпляр: у ньому черги, кеш і лічильник часу. fetchImpl і now підміняються в тестах.
@@ -241,16 +273,43 @@ export function makeGeocoder({ fetchImpl = (...args) => fetch(...args), base = D
       });
     },
     // Що в цій точці: адреса або найближча вулиця й населений пункт. null, коли нічого немає.
-    reverse: ({ lat, lon }, { lang = 'uk' } = {}) => {
+    // Коли в самій точці номера немає (людина на дорозі), додаємо найближчий будинок: nearest {title, meters}.
+    reverse: async ({ lat, lon }, { lang = 'uk' } = {}) => {
       const language = languageOf(lang);
       const key = `r|${language}|${lat.toFixed(5)}|${lon.toFixed(5)}`;
-      return cached(key, async () => {
-        const params = new URLSearchParams({ lat: lat.toFixed(5), lon: lon.toFixed(5), format: 'jsonv2', zoom: '18', addressdetails: '1', 'accept-language': language });
-        const item = await ask(`/reverse?${params}`);
-        if (!item || item.error) return null;
-        const place = shape(item);
-        return place && { ...place, town: townOf(item.address ?? {}) };
-      });
+      const at = { lat: lat.toFixed(5), lon: lon.toFixed(5) };
+      const lookup = (zoom) => ask(`/reverse?${new URLSearchParams({ ...at, format: 'jsonv2', zoom, addressdetails: '1', namedetails: '1', 'accept-language': language })}`);
+      const hit = cache.get(key);
+      if (hit && now() - hit.at < TTL) return hit.value;
+
+      const item = await lookup('18');
+      const place = item && !item.error ? shape(item) : null;
+      if (!place) {
+        remember(key, null);
+        return null;
+      }
+      const result = { ...place, town: townOf(item.address ?? {}) };
+      if (place.kind === 'house' || item.address?.house_number) {
+        remember(key, result);
+        return result;
+      }
+      // Найближчим об'єктом міг бути кіоск із сусідньої вулиці, тож саму вулицю питаємо окремо (zoom 17).
+      const [road, houses] = await Promise.all([
+        item.category === 'highway' ? item : within(lookup('17'), HOUSE_WAIT),
+        within(askPhoton(`/reverse?${new URLSearchParams({ ...at, layer: 'house', radius: String(HOUSE_RADIUS / 1000), limit: '50' })}`), HOUSE_WAIT),
+      ]);
+      const street = road?.category === 'highway' ? shape(road) : null;
+      if (street) Object.assign(result, street, { town: townOf(road.address ?? {}) || result.town });
+      // Photon називає вулиці місцевою мовою, тому порівнюємо з місцевою назвою, а показуємо мовою людини.
+      const house = nearestHouse(houses?.features, { lat, lon }, street ? first(road.namedetails?.name, street.title) : first(item.address?.road));
+      if (house) {
+        const title = `${house.same ? first(street?.title, item.address?.road) : house.street}, ${house.number}`;
+        if (house.same) Object.assign(result, { title, kind: 'house', zoom: ZOOM.house });
+        result.nearest = { title, meters: house.meters };
+      }
+      // Неповну відповідь (сервіс не встиг) не запам'ятовуємо: наступного разу спробуємо знову.
+      if (road && houses) remember(key, result);
+      return result;
     },
   };
 }

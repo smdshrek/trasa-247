@@ -126,6 +126,8 @@ export default {
   'locate.orNote': 'Або {alt} км: напрямок невідомий',
   'locate.offRoad': 'Ви не на трасі',
   'locate.address': 'Місце: {address}.',
+  'locate.addressNear': 'Місце: {address} (найближчий будинок, приблизно {meters} м).',
+  'locate.addressOther': 'Місце: {address}. Найближчий будинок: {house} (приблизно {meters} м).',
   'locate.noRoad': 'У радіусі 150 м немає траси з відомим номером. Кілометра тут немає.',
   'locate.nearPost': 'Поруч стовпчик {ref}, {km} км ({distance} км по прямій)',
   'locate.otherRoad': 'У радіусі 150 м немає траси з відомим номером. Стовпчик стоїть на іншій дорозі.',

@@ -66,7 +66,7 @@ test('пошук за назвою міста показує його на ка�
 });
 
 // Сервер адрес: відповідає на /suggest (підказки під час набору), /geocode (Enter) і /reverse, решту віддає порожньою.
-function addressServer() {
+function addressServer(place = { title: 'вулиця Шевченка, 5', detail: 'Бориспіль', lat: 50.385, lon: 30.79, kind: 'house', zoom: 18 }) {
   const asked = [];
   const cors = { 'access-control-allow-origin': '*' };
   const json = (route, data, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(data) });
@@ -76,7 +76,7 @@ function addressServer() {
     if (url.pathname === '/geocode' || url.pathname === '/suggest') {
       return json(route, { results: [{ title: 'вулиця Хрещатик, 22', detail: 'Київ', lat: 50.4474, lon: 30.5221, kind: 'house', zoom: 18 }] });
     }
-    if (url.pathname === '/reverse') return json(route, { place: { title: 'вулиця Шевченка, 5', detail: 'Бориспіль', lat: 50.385, lon: 30.79, kind: 'house', zoom: 18 } });
+    if (url.pathname === '/reverse') return json(route, { place });
     if (url.pathname === '/posts') return json(route, { posts: [] });
     if (url.pathname === '/config') return json(route, {});
     return json(route, {}, 404);
@@ -125,6 +125,16 @@ test('після «Де я зараз?» під відповіддю з’явл
   await page.click('#locate');
   await result(page).filter({ hasText: 'Місце: вулиця Шевченка, 5, Бориспіль' }).waitFor();
   assert.ok(server.asked.some((q) => q.startsWith('/reverse?')));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('на дорозі адреса називає найближчий будинок і відстань до нього', async () => {
+  const place = { title: 'Наукова вулиця, 5', detail: 'Львів', lat: 49.8, lon: 24, kind: 'house', zoom: 18, nearest: { title: 'Наукова вулиця, 5', meters: 52 } };
+  const server = addressServer(place);
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: POST, api: server.handler });
+  await page.click('#locate');
+  await result(page).filter({ hasText: 'Місце: Наукова вулиця, 5, Львів (найближчий будинок, приблизно 50 м)' }).waitFor();
   assert.deepEqual(errors, []);
   await context.close();
 });

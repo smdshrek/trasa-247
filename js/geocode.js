@@ -58,7 +58,14 @@ export async function findAddresses(text, near = null, best = false) {
   }
 }
 
-// Адреса чи назва місця в точці одним рядком («вулиця Шевченка, 5, Львів, Львівська область») або null.
+// Найближчий будинок, коли в самій точці номера немає (людина на дорозі): {title, meters} або null.
+function cleanNearest(nearest) {
+  const { title, meters } = nearest ?? {};
+  return typeof title === 'string' && title && Number.isFinite(meters) ? { title: title.slice(0, 160), meters: Math.max(5, Math.round(meters / 5) * 5) } : null;
+}
+
+// Адреса чи назва місця в точці: { address: «вулиця Шевченка, 5, Львів, Львівська область», nearest, exact } або null.
+// exact: address уже містить номер найближчого будинку, інакше той стоїть на іншій вулиці.
 const named = new Map();
 export async function addressAt({ lat, lon }) {
   const id = `${lang()}|${lat.toFixed(5)}|${lon.toFixed(5)}`;
@@ -67,9 +74,10 @@ export async function addressAt({ lat, lon }) {
   try {
     const data = await get('/reverse', { lat: lat.toFixed(5), lon: lon.toFixed(5), lang: lang() }, 9000);
     const place = clean(data.place);
-    const text = place ? [place.title, place.detail].filter(Boolean).join(', ') : null;
-    named.set(id, text);
-    return text;
+    const nearest = place && cleanNearest(data.place.nearest);
+    const answer = place && { address: [place.title, place.detail].filter(Boolean).join(', '), nearest, exact: nearest?.title === place.title };
+    named.set(id, answer);
+    return answer;
   } catch {
     pause(15000);
     return null;

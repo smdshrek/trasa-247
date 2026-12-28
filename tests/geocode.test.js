@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanQuery, shape, shapePhoton, dedupe, makeGeocoder } from '../server/geocode.js';
+import { cleanQuery, shape, shapePhoton, dedupe, makeGeocoder, nearestHouse } from '../server/geocode.js';
 import worker from '../server/worker.js';
 import { localDb } from '../server/local.mjs';
 
@@ -124,6 +124,48 @@ test('підказка Photon стає адресою; чужа країна й 
   assert.deepEqual([place.title, place.kind], ['площа Ринок', 'square']);
   assert.equal(shapePhoton(feature({ osm_key: 'place', osm_value: 'town', name: 'Краків', countrycode: 'PL' })), null);
   assert.equal(shapePhoton(feature({ osm_key: 'highway', osm_value: 'primary' })), null);
+});
+
+const point = { lat: 49.8021, lon: 24.0075 };
+const home = (street, housenumber, north) => feature({ osm_key: 'building', street, housenumber }, point.lon, point.lat + north / 111320);
+
+test('найближчий будинок: спершу на своїй вулиці, далекі й без номера не беремо', () => {
+  const list = [home('Тролейбусна вулиця', '7', 20), home('вулиця Наукова', '5', 60), home('Наукова вулиця', '3', 90), home('Наукова вулиця', undefined, 5)];
+  assert.deepEqual(nearestHouse(list, point, 'Наукова вулиця'), { street: 'вулиця Наукова', number: '5', meters: 60, same: true });
+  assert.equal(nearestHouse(list, point, 'вулиця Інша').number, '7');
+  assert.equal(nearestHouse([home('Наукова вулиця', '5', 400)], point, 'Наукова вулиця'), null);
+  assert.equal(nearestHouse(undefined, point), null);
+});
+
+test('на дорозі без номера показуємо вулицю й найближчий будинок на ній', async () => {
+  const kiosk = { lat: '49.802', lon: '24.007', category: 'shop', type: 'kiosk', addresstype: 'shop', name: 'Кіоск', address: { road: 'Trolleybus Street', city: 'Lviv' } };
+  const road = { lat: '49.8021', lon: '24.0075', category: 'highway', type: 'secondary', addresstype: 'road', name: 'Naukova Street', namedetails: { name: 'Наукова вулиця' }, address: { road: 'Naukova Street', city: 'Lviv' } };
+  const state = { houses: [home('Тролейбусна вулиця', '7', 20), home('Наукова вулиця', '5', 50)], down: false };
+  const { geocoder, calls } = lab((url) => {
+    if (url.host !== 'geo.example') {
+      if (state.down) throw new Error('boom');
+      return { features: state.houses };
+    }
+    return url.searchParams.get('zoom') === '17' ? road : kiosk;
+  });
+  // Photon мовчить: лишається вулиця, і ця неповна відповідь не запам'ятовується.
+  state.down = true;
+  const poor = await geocoder.reverse(point, { lang: 'en' });
+  assert.equal(poor.title, 'Naukova Street');
+  assert.equal(poor.nearest, undefined);
+  state.down = false;
+  const place = await geocoder.reverse(point, { lang: 'en' });
+  assert.equal(place.title, 'Naukova Street, 5');
+  assert.equal(place.detail, 'Lviv');
+  assert.deepEqual(place.nearest, { title: 'Naukova Street, 5', meters: 50 });
+  const count = calls.length;
+  await geocoder.reverse(point, { lang: 'en' });
+  assert.equal(calls.length, count);
+  // На своїй вулиці номерів немає: вулиця лишається своя, а будинок названо окремо.
+  state.houses = [home('Тролейбусна вулиця', '7', 20)];
+  const other = await geocoder.reverse(point);
+  assert.equal(other.title, 'Naukova Street');
+  assert.deepEqual(other.nearest, { title: 'Тролейбусна вулиця, 7', meters: 20 });
 });
 
 test('підказки під час набору йдуть у Photon, а коли він мовчить, у Nominatim', async () => {

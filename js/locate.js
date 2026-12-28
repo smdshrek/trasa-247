@@ -9,6 +9,12 @@ import { t, tt } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Адреса словами. Номер найближчого будинку завжди з відстанню: людина може стояти на дорозі навпроти нього.
+function addressText({ address, nearest, exact }) {
+  if (!nearest) return tt('locate.address', { address });
+  return tt(exact ? 'locate.addressNear' : 'locate.addressOther', { address, house: nearest.title, meters: nearest.meters });
+}
+
 // result: відповідь у панелі, section: стовпчики траси на карті.
 export function initLocate({ map, setSheet, result, section }) {
   const { pin, run, showPost, offerReport, offerLink, addDetails } = result;
@@ -26,7 +32,7 @@ export function initLocate({ map, setSheet, result, section }) {
     const withAddress = (apply) => () => {
       apply();
       const id = lastShown;
-      address.then((place) => place && addDetails(tt('locate.address', { address: place }), id));
+      address.then((place) => place && addDetails(addressText(place), id));
     };
     run(async () => {
       const { ref, found } = await estimate(position);

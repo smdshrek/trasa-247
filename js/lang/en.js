@@ -456,6 +456,7 @@ export default {
   'sign.anyWay': 'both ways / not sure',
   'voice.sign': 'Attention. {sign}',
   'voice.limit': 'Attention, speed limit {v}',
+  'sign.sample': 'Name',
   'sign.where': 'Where is the sign?',
   'sign.whereHint': 'Tap that place on the map or press “The sign is where I am now”.',
   'sign.tapExactly': 'Tap the exact spot of the sign.',

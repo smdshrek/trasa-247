@@ -455,6 +455,7 @@ export default {
   'sign.anyWay': 'в обидва боки / не знаю',
   'voice.sign': 'Увага. {sign}',
   'voice.limit': 'Увага, обмеження {v}',
+  'sign.sample': 'Назва',
   'sign.where': 'Де стоїть знак?',
   'sign.whereHint': 'Торкніться карти в тому місці або натисніть «Знак тут, де я зараз».',
   'sign.tapExactly': 'Торкніться точно місця знака.',

@@ -67,7 +67,18 @@ const settlements = once('settlements.json', (data) => data.places);
 
 export const suggestPlace = async (position) => nearestPlace(await settlements(), position);
 
-export const picture = (code) => {
+// Таблички з назвою: у картинках там зразок («Одеса»), тому малюємо самі з тією назвою, що ввели.
+const PLATE = /^5\.(49|5[0-2])$/;
+
+export const picture = (code, name = '') => {
+  if (PLATE.test(code)) {
+    const plate = document.createElement('span');
+    const blue = code === '5.51' || code === '5.52';
+    const end = code === '5.50' || code === '5.52';
+    plate.className = `plate${blue ? ' plate-blue' : ''}${end ? ' plate-end' : ''}`;
+    plate.textContent = name || t('sign.sample');
+    return plate;
+  }
   const image = document.createElement('img');
   image.src = new URL(`../signs/${code}.svg`, import.meta.url);
   image.alt = '';
@@ -107,7 +118,9 @@ export function initSigns({ map, marks, setSheet, result }) {
       text.textContent = [sign.code, names.get(sign.code), sign.name].filter(Boolean).join(' · ');
       L.marker([sign.lat, sign.lon], {
         pane: 'signs',
-        icon: L.divIcon({ html: picture(sign.code), className: 'road-sign', iconSize: [30, 30] }),
+        icon: PLATE.test(sign.code)
+          ? L.divIcon({ html: picture(sign.code, sign.name), className: 'road-plate', iconSize: [0, 0] })
+          : L.divIcon({ html: picture(sign.code), className: 'road-sign', iconSize: [30, 30] }),
         keyboard: false,
         bubblingMouseEvents: false,
       }).bindPopup(text, { autoPan: false }).addTo(layer);
@@ -192,6 +205,10 @@ export function initSigns({ map, marks, setSheet, result }) {
     if (before) setPlace(before);
   }
 
+  // Табличка у формі показує ту назву, яка піде на карту.
+  const preview = () => PLATE.test(code) && $('sign-chosen').firstChild.replaceWith(picture(code, $('sign-name').value.trim()));
+  $('sign-name').addEventListener('input', preview);
+
   // Надіслати можна, коли є і місце, і напрямок.
   const ready = () => ($('sign-save').disabled = !place || !$('sign-course').value);
   $('sign-course').addEventListener('change', ready);
@@ -207,6 +224,7 @@ export function initSigns({ map, marks, setSheet, result }) {
     const name = nearestPlace(await settlements(), position);
     if (id !== addId || place !== position || $('sign-name').value !== suggested) return;
     $('sign-name').value = suggested = name;
+    preview();
   }
 
   function pick(position) {

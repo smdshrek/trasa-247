@@ -117,10 +117,11 @@ export function initDrive(button, posts) {
     const { t: kind, v, code, title, name } = alert.object;
     const icon = $('drive-alert-icon');
     // Картинку не перемальовуємо щосекунди.
-    if (icon.dataset.shown !== (code ?? kind)) {
-      icon.dataset.shown = code ?? kind;
+    const drawn = code ? `${code} ${name}` : kind;
+    if (icon.dataset.shown !== drawn) {
+      icon.dataset.shown = drawn;
       icon.className = code ? '' : `sign sign-${kind}`;
-      if (code) icon.replaceChildren(picture(code));
+      if (code) icon.replaceChildren(picture(code, name));
       else icon.innerHTML = KINDS[kind].svg;
     }
     const metres = t('alert.metres', { m: Math.round(alert.metres / 10) * 10 });

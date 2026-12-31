@@ -409,5 +409,7 @@ export default {
   'fuel.knownHint': 'It is already on the map or waiting for review.',
   'fuel.limit': 'Enough stations for today, try again tomorrow.',
   'fuel.blocked': 'Sending is turned off for you.',
+  'objects.show': 'Speed cameras and level crossings on the map (visible up close)',
+  'objects.hint': 'OpenStreetMap data, may be incomplete. Follow the road signs.',
   'fuel.failed': 'Not sent. Check your connection and try again.',
 };

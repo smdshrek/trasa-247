@@ -58,7 +58,7 @@ test('там, де заправка вже є, вона на карті, а др
   await page.click('#more-open');
   await page.click('#fuel-add');
   await page.click('#fuel-here');
-  await page.waitForSelector('.leaflet-fuel-pane canvas', { state: 'attached' });
+  await page.waitForSelector('.leaflet-fuel-pane .sign-fuel', { state: 'attached' });
   await page.waitForSelector('#fuel-save:not([disabled])');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await page.click('#fuel-save');

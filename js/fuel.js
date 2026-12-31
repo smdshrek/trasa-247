@@ -3,6 +3,7 @@
 import { haversine } from './geo.js';
 import { sharing, loadFuel, sendFuel } from './shared.js';
 import { t, tt, onLangChange } from './i18n.js';
+import { KINDS } from './objects.js';
 
 const $ = (id) => document.getElementById(id);
 const SHOW = 'trasa247:fuel';
@@ -40,7 +41,6 @@ export async function fuelObjects(position) {
 // Повертає pick(position): true, якщо дотик по карті призначався формі додавання.
 export function initFuel({ map, marks, setSheet, result }) {
   map.createPane('fuel').style.zIndex = 350;
-  const renderer = L.canvas({ pane: 'fuel' });
   const layer = L.layerGroup().addTo(map);
   let drawId = 0;
   let drawn = '';
@@ -64,13 +64,16 @@ export function initFuel({ map, marks, setSheet, result }) {
     const paint = (list) => {
       const inside = list.filter((s) => view.contains([s.lat, s.lon]));
       // Відкритий підпис не закриваємо, коли малювати нема чого нового.
-      const key = inside.map((s) => `${s.lat},${s.lon}`).join(';');
+      // Здалеку значки дрібніші, щоб не закрити карту.
+      const size = map.getZoom() < 12 ? 16 : 24;
+      const key = size + inside.map((s) => `${s.lat},${s.lon}`).join(';');
       if (key === drawn) return;
       drawn = key;
       layer.clearLayers();
       for (const s of inside) {
-        L.circleMarker([s.lat, s.lon], {
-          renderer, radius: 7, color: '#fff', weight: 2, fillColor: '#7b1fa2', fillOpacity: 1,
+        L.marker([s.lat, s.lon], {
+          pane: 'fuel', keyboard: false,
+          icon: L.divIcon({ html: KINDS.fuel.svg, className: 'sign sign-fuel', iconSize: [size, size] }),
           // Дотик по заправці показує її назву, а не кілометр під нею.
           bubblingMouseEvents: false,
         }).bindPopup(popup(s.name), { autoPan: false }).addTo(layer);

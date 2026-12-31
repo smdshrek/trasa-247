@@ -20,6 +20,7 @@ import { initMark } from './mark.js';
 import { initGaps } from './gaps-map.js';
 import { initFuel } from './fuel.js';
 import { initObjects } from './objects.js';
+import { initSigns } from './signs.js';
 import { runShortcut } from './shortcut.js';
 import { initLang, setLang, lang, tt } from './i18n.js';
 
@@ -70,8 +71,9 @@ const { whereAmI } = initLocate({ map, setSheet, result, section });
 const search = initSearch({ map, setSheet, result, section });
 const fuel = initFuel({ map, marks, setSheet, result });
 initObjects({ map });
-// Під час додавання заправки дотик по карті вказує її місце.
-initMark({ map, marks, setSheet, result, section, saved, whereAmI: (position) => fuel.pick(position) || whereAmI(position) });
+const signs = initSigns({ map, marks, setSheet, result });
+// Під час додавання заправки чи знака дотик по карті вказує місце.
+initMark({ map, marks, setSheet, result, section, saved, whereAmI: (position) => fuel.pick(position) || signs.pick(position) || whereAmI(position) });
 initGaps({ map, setSheet, result, section });
 const renderMapButton = initMapButton({ show: result.show, ...ownMap });
 

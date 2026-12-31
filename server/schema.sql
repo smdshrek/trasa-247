@@ -90,6 +90,19 @@ CREATE TABLE IF NOT EXISTS fuel (
 );
 CREATE INDEX IF NOT EXISTS fuel_place ON fuel (status, lat, lon);
 
+-- Дорожні знаки, додані людьми. code: номер за ПДР, name: назва населеного пункту. Без часу й адрес.
+CREATE TABLE IF NOT EXISTS signs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  sender TEXT,
+  user_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS signs_place ON signs (status, lat, lon);
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
 

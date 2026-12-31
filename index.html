@@ -108,6 +108,16 @@
         <p class="hint" data-i18n="mark.stopHint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
       </form>
 
+      <form id="sign-form" class="fuel-form" novalidate hidden>
+        <p id="sign-chosen" class="sign-chosen"></p>
+        <button id="sign-change" type="button" class="outline" data-i18n="sign.change">Інший знак</button>
+        <button id="sign-here" type="button" class="outline" data-i18n="sign.here">Знак тут, де я зараз</button>
+        <label id="sign-name-row" hidden><span data-i18n="sign.name">Назва населеного пункту (перевірте й виправте)</span> <input id="sign-name" maxlength="60" autocomplete="off"></label>
+        <button id="sign-save" type="submit" data-i18n="common.send">Надіслати</button>
+        <button id="sign-cancel" type="button" class="outline" data-i18n="common.cancel">Скасувати</button>
+        <p class="hint" data-i18n="mark.stopHint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
+      </form>
+
       <section id="ribbon" class="ribbon" aria-label="Стрічка траси" data-i18n-aria-label="ribbon.label" hidden>
         <div class="ribbon-head">
           <h2 id="ribbon-title"></h2>
@@ -177,6 +187,8 @@
     <button type="button" id="gaps-open" class="outline" data-i18n="gaps.title">Де бракує стовпчиків</button>
     <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки на карті (видно зблизька)</span></label>
     <button type="button" id="fuel-add" class="outline" data-i18n="fuel.add" hidden>Додати заправку</button>
+    <label class="track"><input id="signs-show" type="checkbox"> <span data-i18n="sign.show">Дорожні знаки від водіїв (видно зблизька)</span></label>
+    <button type="button" id="sign-add" class="outline" data-i18n="sign.add" hidden>Додати дорожній знак</button>
     <label class="track"><input id="objects-show" type="checkbox"> <span data-i18n="objects.show">Камери й переїзди: значки на карті та попередження в дорозі</span></label>
     <p class="hint" data-i18n="objects.hint">Дані OpenStreetMap, можуть бути неповні. Зважайте на знаки.</p>
     <a class="menu-link" href="roads/" data-i18n="menu.roads">Усі траси України</a>
@@ -209,7 +221,26 @@
       <button id="export" type="button" class="outline" data-i18n="mine.export">Вивантажити файлом</button>
     </details>
     <p class="hint" data-i18n="menu.hint">Торкніться карти, щоб дізнатися кілометр у цьому місці. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
-    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом. Коли на карті видно заправки, на сервер іде приблизне місце (квадрат близько 10 км) показаної ділянки. Додана вами заправка надсилається з її точним місцем і назвою.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
+    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом. Коли на карті видно заправки, на сервер іде приблизне місце (квадрат близько 10 км) показаної ділянки. Додана вами заправка надсилається з її точним місцем і назвою. Коли карту видно зблизька, на сервер іде приблизне місце (квадрат близько 10 км), щоб отримати дорожні знаки. Доданий вами знак надсилається з його номером, точним місцем і назвою.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
+  </dialog>
+
+  <dialog id="sign-dialog" class="sign-dialog" aria-label="Виберіть знак" data-i18n-aria-label="sign.choose">
+    <div class="row">
+      <select id="sign-group" aria-label="Група знаків" data-i18n-aria-label="sign.groups">
+        <option value="1" data-i18n="sign.groupWarning">Попереджувальні</option>
+        <option value="2" data-i18n="sign.groupPriority">Пріоритету</option>
+        <option value="3" data-i18n="sign.groupProhibit">Заборонні</option>
+        <option value="4" data-i18n="sign.groupMandatory">Наказові</option>
+        <option value="5" data-i18n="sign.groupInfo" selected>Інформаційні (населені пункти тут)</option>
+        <option value="6" data-i18n="sign.groupService">Сервісу</option>
+        <option value="7" data-i18n="sign.groupPlates">Таблички</option>
+      </select>
+      <button type="button" id="sign-dialog-close" class="outline" data-i18n="common.cancel">Скасувати</button>
+    </div>
+    <input id="sign-search" type="search" autocomplete="off" placeholder="Номер або назва" data-i18n-placeholder="sign.search" aria-label="Номер або назва" data-i18n-aria-label="sign.search">
+    <p id="sign-empty" class="hint" data-i18n="sign.empty" hidden>Такого знака не знайдено.</p>
+    <div id="sign-grid" class="sign-grid"></div>
+    <p class="hint"><a href="signs/CREDITS.md" target="_blank" rel="noopener" data-i18n="sign.credit">Зображення знаків: Wikimedia Commons.</a></p>
   </dialog>
 
   <div id="drive-view" class="drive" role="dialog" aria-modal="true" aria-label="Режим водіння" data-i18n-aria-label="drive.label" hidden>

@@ -2,9 +2,9 @@
 // Нова версія завантажується цілком у фоні й вмикається з наступного запуску
 // або кнопкою «Оновити» (сторінка тоді перезавантажується), тож старі та нові файли не змішуються.
 // Назву версії рахує scripts/stamp-sw.mjs: вручну її не міняти.
-const CACHE = 'trasa247-9bde800819';
+const CACHE = 'trasa247-4dfe7ddc40';
 const SHELL = [
-  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/gaps.js', 'js/gaps-map.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/geocode.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/sos.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/errors.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/fuel.js', 'js/objects.js', 'js/alerts.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
+  './', 'index.html', 'privacy.html', 'css/style.css', 'css/privacy.css', 'js/app.js', 'js/own-map.js', 'js/result.js', 'js/estimate.js', 'js/section.js', 'js/gaps.js', 'js/gaps-map.js', 'js/saved.js', 'js/locate.js', 'js/search.js', 'js/geocode.js', 'js/mark.js', 'js/menu.js', 'js/geo.js', 'js/data.js', 'js/field.js', 'js/offline-map.js', 'js/ui.js', 'js/drive.js', 'js/sos.js', 'js/voice.js', 'js/install.js', 'js/moved.js', 'js/config.js', 'js/shared.js', 'js/visit.js', 'js/errors.js', 'js/photo.js', 'js/photo-store.js', 'js/shortcut.js', 'js/fuel.js', 'js/objects.js', 'js/alerts.js', 'js/signs.js', 'js/i18n.js', 'js/lang/uk.js', 'js/lang/en.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js',
   'manifest.webmanifest', 'icon.svg',
 ];
@@ -19,6 +19,7 @@ const DATA = {
   'data/guess.json': '7286d5b89d',
   'data/places.json': '780cbb2f2e',
   'data/fuel.json': '343a63ad28',
+  'data/signs.json': '5b21b80b2b',
   'data/objects.json': '98ba349eb3',
 };
 const dataKey = (path) => new URL(`${path}?v=${DATA[path]}`, self.location).href;

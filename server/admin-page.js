@@ -171,7 +171,7 @@ async function showStats() {
   say('');
 }
 function badges(counts) {
-  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback], ['errors-badge', counts.errors], ['fuel-badge', counts.fuel]]) {
+  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback], ['errors-badge', counts.errors], ['fuel-badge', counts.fuel], ['signs-badge', counts.signs]]) {
     $(id).textContent = n;
     $(id).hidden = !n;
   }
@@ -406,12 +406,30 @@ async function showFuel() {
     button(fuelStatus === 'pending' ? 'Відхилити' : 'Прибрати', move(station, '/admin/fuel/delete'), 'danger'))));
 }
 
+// Дорожні знаки від людей: картинка відкривається на сайті за номером.
+let signStatus = 'pending';
+async function showSigns() {
+  const { signs } = await call('/admin/signs?status=' + signStatus);
+  say(signs.length ? (signStatus === 'pending' ? 'Чекають перевірки: ' : 'Схвалених: ') + signs.length : 'Тут порожньо.');
+  const move = (sign, path) => async () => {
+    await call(path, { ids: [sign.id] });
+    await showSigns();
+    badges((await call('/admin/stats')).counts);
+  };
+  $('signs-list').replaceChildren(...signs.map((sign) => el('li', {},
+    el('span', { className: 'grow' }, 'Знак ' + sign.code + (sign.name ? ' «' + sign.name + '»' : '') + (sign.email ? ', ' + sign.email : '')),
+    el('a', { href: 'https://trasa247.online/signs/' + sign.code + '.svg', target: '_blank', rel: 'noopener noreferrer' }, 'картинка'),
+    link(sign),
+    signStatus === 'pending' ? button('Схвалити', move(sign, '/admin/signs/approve'), 'primary') : null,
+    button(signStatus === 'pending' ? 'Відхилити' : 'Прибрати', move(sign, '/admin/signs/delete'), 'danger'))));
+}
+
 async function showSettings() {
   $('generated').checked = (await call('/admin/settings')).generated;
   say('');
 }
 
-const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, fuel: showFuel, reports: showReports, messages: showMessages, errors: showErrors, users: showUsers, settings: showSettings };
+const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, fuel: showFuel, signs: showSigns, reports: showReports, messages: showMessages, errors: showErrors, users: showUsers, settings: showSettings };
 let current = 'overview';
 async function show(tab) {
   current = tab;
@@ -453,6 +471,7 @@ $('delete-visitor').addEventListener('click', guard(async () => {
 }));
 $('find').addEventListener('submit', guard(showRoad));
 $('queue').addEventListener('click', guard(showQueue));
+for (const status of ['pending', 'approved']) $('signs-' + status).addEventListener('click', guard(() => { signStatus = status; return showSigns(); }));
 for (const status of ['pending', 'approved']) $('fuel-' + status).addEventListener('click', guard(() => { fuelStatus = status; return showFuel(); }));
 $('auto').addEventListener('click', guard(showAuto));
 $('all').addEventListener('click', () => { for (const box of $('posts').querySelectorAll('input')) box.checked = true; });
@@ -507,7 +526,7 @@ async function start() {
 start().catch((error) => say(error.message));
 `;
 
-const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['fuel', 'Заправки'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['errors', 'Помилки'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
+const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['fuel', 'Заправки'], ['signs', 'Знаки'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['errors', 'Помилки'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
 
 const body = (google) => `
 <header><h1>Траса 24/7: адмін</h1><button id="signout" type="button" hidden>Вийти</button></header>
@@ -518,7 +537,7 @@ const body = (google) => `
   ${google ? '<p><button id="google" type="button">Увійти через Google</button></p>' : ''}
 </div>
 <div id="tools" hidden>
-  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'fuel' ? '<span id="fuel-badge" class="badge" hidden></span>' : ''}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}${id === 'errors' ? '<span id="errors-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
+  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'fuel' ? '<span id="fuel-badge" class="badge" hidden></span>' : ''}${id === 'signs' ? '<span id="signs-badge" class="badge" hidden></span>' : ''}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}${id === 'errors' ? '<span id="errors-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
 
   <section id="tab-overview">
     <div id="tiles" class="tiles"></div>
@@ -558,6 +577,11 @@ const body = (google) => `
   <section id="tab-fuel" hidden>
     <div class="row"><button id="fuel-pending" type="button">Черга</button><button id="fuel-approved" type="button">Схвалені</button></div>
     <div class="card"><ul id="fuel-list" class="list"></ul></div>
+  </section>
+
+  <section id="tab-signs" hidden>
+    <div class="row"><button id="signs-pending" type="button">Черга</button><button id="signs-approved" type="button">Схвалені</button></div>
+    <div class="card"><ul id="signs-list" class="list"></ul></div>
   </section>
 
   <section id="tab-reports" hidden><div class="card"><ul id="report-list" class="list"></ul></div></section>

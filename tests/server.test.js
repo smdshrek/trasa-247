@@ -173,3 +173,20 @@ test('заправки: чужий сайт, погані дані й межа �
   assert.equal(last.status, 429);
   assert.equal((await call(env, '/admin/fuel')).status, 401);
 });
+
+test('знак бачать усі після схвалення, а поруч можна додати лише інший', async () => {
+  const env = newEnv();
+  const sign = { lat: 48.4546, lon: 22.694, code: '5.49', name: 'Страбичово' };
+  const add = (body) => call(env, '/signs', { method: 'POST', body });
+  const around = async () => (await call(env, '/signs?lat=48.45&lon=22.69')).data.signs;
+  assert.equal((await add(sign)).status, 200);
+  assert.equal((await add(sign)).data.known, true);
+  assert.equal((await add({ ...sign, code: '3.29-050', name: '' })).data.known, undefined);
+  assert.deepEqual(await around(), []);
+  const queue = (await call(env, '/admin/signs', { key: KEY })).data.signs;
+  assert.equal(queue.length, 2);
+  assert.equal((await call(env, '/admin/stats', { key: KEY })).data.counts.signs, 2);
+  await call(env, '/admin/signs/approve', { method: 'POST', key: KEY, body: { ids: [queue.find((s) => s.code === '5.49').id] } });
+  assert.deepEqual(await around(), [{ code: '5.49', lat: sign.lat, lon: sign.lon, name: 'Страбичово' }]);
+  for (const bad of [{ ...sign, code: '../x' }, { ...sign, lat: 10 }, { ...sign, name: 'я'.repeat(61) }]) assert.equal((await add(bad)).status, 400);
+});

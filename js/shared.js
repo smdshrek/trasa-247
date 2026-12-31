@@ -109,6 +109,47 @@ export async function loadPhoto(id) {
   }
 }
 
+// Заправки, додані людьми, поблизу місця. Без зв'язку чи зі старим сервером просто порожньо.
+const fuelCells = new Map();
+export function loadFuel({ lat, lon }) {
+  if (!sharing || navigator.onLine === false || Date.now() < pausedUntil) return Promise.resolve([]);
+  const query = String(new URLSearchParams({ lat: cell(lat), lon: cell(lon) }));
+  let request = fuelCells.get(query);
+  if (!request) {
+    request = fetch(`${SHARED_API}/fuel?${query}`, { signal: AbortSignal.timeout(3000) })
+      .then((response) => {
+        if (!response.ok) throw new Error(response.status);
+        return response.json();
+      })
+      .then(({ stations }) => stations.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon) && typeof s.name === 'string'))
+      .catch(() => {
+        // Окремо від стовпчиків: невдача із заправками не має зупиняти їх завантаження.
+        setTimeout(() => fuelCells.delete(query), 60000);
+        return [];
+      });
+    fuelCells.set(query, request);
+  }
+  return request;
+}
+
+// 'sent' прийнято, 'known' така вже є, 'limit' на сьогодні досить, 'blocked', 'failed'.
+export async function sendFuel({ lat, lon }, name) {
+  if (!sharing) return 'failed';
+  try {
+    const response = await fetch(`${SHARED_API}/fuel`, {
+      method: 'POST',
+      body: JSON.stringify({ lat, lon, name, ...(signedIn() && { token: store().getItem(SESSION) }) }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (data.signedOut) store()?.removeItem(SESSION);
+    if (response.ok) return data.known ? 'known' : 'sent';
+    return data.blocked ? 'blocked' : response.status === 429 ? 'limit' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 // Скарга на стовпчик: надсилається місце самого стовпчика, а не людини.
 // 'sent': прийнято, 'limit': на сьогодні досить, 'failed': не вдалося.
 export async function sendReport({ ref, km, lat, lon, source }, kind) {

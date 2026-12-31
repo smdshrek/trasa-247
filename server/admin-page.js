@@ -171,7 +171,7 @@ async function showStats() {
   say('');
 }
 function badges(counts) {
-  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback], ['errors-badge', counts.errors]]) {
+  for (const [id, n] of [['pending-badge', counts.pending], ['reports-badge', counts.reports], ['messages-badge', counts.feedback], ['errors-badge', counts.errors], ['fuel-badge', counts.fuel]]) {
     $(id).textContent = n;
     $(id).hidden = !n;
   }
@@ -389,12 +389,29 @@ async function showUsers() {
   }));
 }
 
+// Заправки від людей; з OpenStreetMap тут їх немає.
+let fuelStatus = 'pending';
+async function showFuel() {
+  const { stations } = await call('/admin/fuel?status=' + fuelStatus);
+  say(stations.length ? (fuelStatus === 'pending' ? 'Чекають перевірки: ' : 'Схвалених: ') + stations.length : 'Тут порожньо.');
+  const move = (station, path) => async () => {
+    await call(path, { ids: [station.id] });
+    await showFuel();
+    badges((await call('/admin/stats')).counts);
+  };
+  $('fuel-list').replaceChildren(...stations.map((station) => el('li', {},
+    el('span', { className: 'grow' }, (station.name || 'Без назви') + (station.email ? ', ' + station.email : '')),
+    link(station),
+    fuelStatus === 'pending' ? button('Схвалити', move(station, '/admin/fuel/approve'), 'primary') : null,
+    button(fuelStatus === 'pending' ? 'Відхилити' : 'Прибрати', move(station, '/admin/fuel/delete'), 'danger'))));
+}
+
 async function showSettings() {
   $('generated').checked = (await call('/admin/settings')).generated;
   say('');
 }
 
-const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, reports: showReports, messages: showMessages, errors: showErrors, users: showUsers, settings: showSettings };
+const TABS = { overview: showStats, visitors: showVisitors, map: showMap, posts: showQueue, fuel: showFuel, reports: showReports, messages: showMessages, errors: showErrors, users: showUsers, settings: showSettings };
 let current = 'overview';
 async function show(tab) {
   current = tab;
@@ -436,6 +453,7 @@ $('delete-visitor').addEventListener('click', guard(async () => {
 }));
 $('find').addEventListener('submit', guard(showRoad));
 $('queue').addEventListener('click', guard(showQueue));
+for (const status of ['pending', 'approved']) $('fuel-' + status).addEventListener('click', guard(() => { fuelStatus = status; return showFuel(); }));
 $('auto').addEventListener('click', guard(showAuto));
 $('all').addEventListener('click', () => { for (const box of $('posts').querySelectorAll('input')) box.checked = true; });
 $('approve').addEventListener('click', act('/admin/approve'));
@@ -489,7 +507,7 @@ async function start() {
 start().catch((error) => say(error.message));
 `;
 
-const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['errors', 'Помилки'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
+const TAB_NAMES = [['overview', 'Огляд'], ['visitors', 'Відвідувачі'], ['map', 'Карта'], ['posts', 'Стовпчики'], ['fuel', 'Заправки'], ['reports', 'Скарги'], ['messages', 'Повідомлення'], ['errors', 'Помилки'], ['users', 'Користувачі'], ['settings', 'Налаштування']];
 
 const body = (google) => `
 <header><h1>Траса 24/7: адмін</h1><button id="signout" type="button" hidden>Вийти</button></header>
@@ -500,7 +518,7 @@ const body = (google) => `
   ${google ? '<p><button id="google" type="button">Увійти через Google</button></p>' : ''}
 </div>
 <div id="tools" hidden>
-  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}${id === 'errors' ? '<span id="errors-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
+  <nav>${TAB_NAMES.map(([id, name]) => `<button id="go-${id}" type="button">${name}${id === 'fuel' ? '<span id="fuel-badge" class="badge" hidden></span>' : ''}${id === 'posts' ? '<span id="pending-badge" class="badge" hidden></span>' : ''}${id === 'reports' ? '<span id="reports-badge" class="badge" hidden></span>' : ''}${id === 'messages' ? '<span id="messages-badge" class="badge" hidden></span>' : ''}${id === 'errors' ? '<span id="errors-badge" class="badge" hidden></span>' : ''}</button>`).join('')}<button id="refresh" type="button" title="Оновити" aria-label="Оновити">↻</button></nav>
 
   <section id="tab-overview">
     <div id="tiles" class="tiles"></div>
@@ -535,6 +553,11 @@ const body = (google) => `
     <form id="find" class="row"><input id="road" placeholder="Траса, напр. М-06" autocomplete="off"><button>Показати схвалені</button><button id="queue" type="button">Черга</button><button id="auto" type="button">Схвалені самі</button></form>
     <div class="row"><button id="all" type="button">Вибрати всі</button><button id="approve" type="button" class="primary">Схвалити вибрані</button><button id="remove" type="button" class="danger">Відхилити вибрані</button></div>
     <div class="card"><ul id="posts" class="list"></ul></div>
+  </section>
+
+  <section id="tab-fuel" hidden>
+    <div class="row"><button id="fuel-pending" type="button">Черга</button><button id="fuel-approved" type="button">Схвалені</button></div>
+    <div class="card"><ul id="fuel-list" class="list"></ul></div>
   </section>
 
   <section id="tab-reports" hidden><div class="card"><ul id="report-list" class="list"></ul></div></section>

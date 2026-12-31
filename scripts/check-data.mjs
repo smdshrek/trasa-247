@@ -9,6 +9,7 @@ const root = new URL('../', import.meta.url);
 
 // Що рахуємо і яка частка попередньої кількості мусить лишитися.
 export const MEASURES = {
+  'заправок': ['fuel.json', (d) => d.stations.length, 0.9],
   'стовпчиків': ['posts.json', (d) => d.posts.length, 0.9],
   'стовпчиків із номером траси': ['posts.json', (d) => d.posts.filter((p) => p.ref).length, 0.9],
   'доріг державного значення': ['roads.json', (d) => Object.keys(d.roads).length, 0.95],

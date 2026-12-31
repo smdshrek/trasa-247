@@ -202,6 +202,7 @@ export async function stats(env, at = seconds()) {
     (SELECT count(*) FROM posts WHERE status = 'pending') AS pending,
     (SELECT count(*) FROM posts WHERE status = 'approved') AS approved,
     (SELECT count(*) FROM reports) AS reports,
+    (SELECT count(*) FROM fuel WHERE status = 'pending') AS fuel,
     (SELECT count(*) FROM feedback) AS feedback,
     (SELECT count(*) FROM users) AS users,
     (SELECT count(*) FROM errors WHERE last > ?1) AS errors`).bind(at - DAY).first();

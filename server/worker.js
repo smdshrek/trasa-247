@@ -20,13 +20,16 @@ const NEAR_KM = 41; // км: стовпчики траси біля вказан
 const LIMIT = 90;
 const LIMIT_KM = 20;
 const PENDING_LIMIT = 1000;
+const FUEL_RADIUS = 30000; // м: заправки біля місця
+const FUEL_SAME = 100; // м: ближче це та сама заправка
+const FUEL_PENDING_LIMIT = 500;
 const REPORT_LIMIT = 500; // нерозглянутих скарг разом
 const REPORT_KINDS = ['missing', 'number', 'place'];
 const REPORT_SOURCES = ['osm', 'shared', 'generated', 'computed'];
 const FEEDBACK_LIMIT = 500; // повідомлень розробнику разом
 // На адресу за добу; total: нові записи від усіх разом, щоб чергу не можна було засипати.
 // photo і photos: нові фото з адреси та від усіх разом; view: перегляди фото з адреси.
-const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400, suggest: 1500, error: 30 };
+const DAY_LIMITS = { read: 250, write: 60, denied: 20, total: 300, login: 20, users: 200, user: 100, password: 20, account: 50, report: 20, reports: 200, feedback: 5, feedbacks: 100, visit: 1500, photo: 20, photos: 150, view: 100, geo: 400, suggest: 1500, error: 30, fuelread: 250, fuel: 20, fuels: 150 };
 // Фото стовпчика лише як доказ числа: клієнт зменшує його до JPEG близько 200 КБ.
 const PHOTO_BYTES = 400 * 1024;
 const PHOTO_BASE64 = Math.ceil(PHOTO_BYTES / 3) * 4;
@@ -329,6 +332,7 @@ async function auth(request, url, env) {
     }
     await env.DB.prepare('UPDATE posts SET user_id = NULL WHERE user_id = ?1').bind(user.id).run();
     await env.DB.prepare('UPDATE posts SET approved_by = NULL WHERE approved_by = ?1').bind(user.id).run();
+    await env.DB.prepare('UPDATE fuel SET user_id = NULL WHERE user_id = ?1').bind(user.id).run();
     await forgetUser(env, user.id);
     for (const table of ['sessions', 'logins']) await env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?1`).bind(user.id).run();
     await env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(user.id).run();
@@ -501,6 +505,47 @@ async function addPost(body, env, from) {
   const map = `https://www.google.com/maps?q=${lat},${lon}`;
   tell(env, approved ? `✅ Новий стовпчик ${who} схвалено автоматично: ${place}\n${map}` : `🆕 Новий стовпчик ${who} чекає схвалення (у черзі ${queued}): ${place}\n${map}`, { admin: !approved });
   return json({ ok: true, ...out, ...told(saved) });
+}
+
+// Заправки, додані людьми: лише схвалені й лише поблизу місця, округленого до ~10 км.
+async function readFuel(url, env) {
+  const lat = number(url.searchParams.get('lat'), 44, 53);
+  const lon = number(url.searchParams.get('lon'), 22, 41);
+  if (lat === null || lon === null) return json({ error: 'Потрібне місце.' }, 400);
+  const center = { lat: Math.round(lat * 10) / 10, lon: Math.round(lon * 10) / 10 };
+  const dLat = FUEL_RADIUS / 111000;
+  const dLon = dLat / Math.cos((center.lat * Math.PI) / 180);
+  const { results } = await env.DB.prepare("SELECT lat, lon, name FROM fuel WHERE status = 'approved' AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 LIMIT 200")
+    .bind(center.lat - dLat, center.lat + dLat, center.lon - dLon, center.lon + dLon).all();
+  return json({ stations: results.filter((s) => meters(center, s) <= FUEL_RADIUS) });
+}
+
+async function addFuel(body, env, from) {
+  const lat = typeof body?.lat === 'number' ? number(body.lat, 44, 53) : null;
+  const lon = typeof body?.lon === 'number' ? number(body.lon, 22, 41) : null;
+  // Назва потрапляє в підписи й сповіщення: без керівних символів і переносів.
+  const name = typeof body?.name === 'string' ? body.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() : '';
+  if (lat === null || lon === null || name.length > 60) return json({ error: 'Перевірте місце й назву заправки.' }, 400);
+  const user = body.token ? await session(body.token, env, 'app') : null;
+  const out = body.token && !user ? { signedOut: true } : {};
+  if (user?.status === 'blocked') return json({ error: 'Надсилання для вас вимкнене.', blocked: true }, 403);
+  const owner = !!user && isAdmin(env, user.email);
+  const trusted = owner || user?.status === 'trusted';
+  const dLat = FUEL_SAME / 111000;
+  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+  const { results } = await env.DB.prepare("SELECT lat, lon FROM fuel WHERE status IN ('pending', 'approved', 'rejected') AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4")
+    .bind(lat - dLat, lat + dLat, lon - dLon, lon + dLon).all();
+  if (results.some((s) => meters(s, { lat, lon }) < FUEL_SAME)) return json({ ok: true, known: true, ...out });
+  if ((await count(env, `${today()}:fuels`)) > DAY_LIMITS.fuels) return json({ error: 'На сьогодні нових заправок досить, спробуйте завтра.' }, 429);
+  if (!trusted) {
+    const { n } = await env.DB.prepare("SELECT count(*) AS n FROM fuel WHERE status = 'pending'").first();
+    if (n >= FUEL_PENDING_LIMIT) return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
+  }
+  await env.DB.prepare('INSERT INTO fuel (lat, lon, name, status, sender, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+    .bind(lat, lon, name, trusted ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null).run();
+  const what = `${name || 'без назви'}\nhttps://www.google.com/maps?q=${lat},${lon}`;
+  tell(env, trusted ? `✅ Нова заправка схвалена автоматично: ${what}` : `⛽ Нова заправка чекає схвалення: ${what}`, { admin: !trusted });
+  return json({ ok: true, ...out });
 }
 
 // Скарга на стовпчик. Нічого не міняє сама: лише потрапляє до власника.
@@ -727,6 +772,7 @@ async function admin(request, url, env) {
     if (to === 'blocked') {
       await env.DB.prepare("UPDATE posts SET status = 'rejected' WHERE user_id = ?1 AND status = 'pending'").bind(id).run();
       await dropPhotos(env);
+      await env.DB.prepare("UPDATE fuel SET status = 'rejected' WHERE user_id = ?1 AND status = 'pending'").bind(id).run();
     }
     return json({ ok: true });
   }
@@ -745,7 +791,21 @@ async function admin(request, url, env) {
   // Фото в копію не входять: вони є в щоденних копіях самої бази, а JSON із ними був би величезним.
   if (request.method === 'GET' && url.pathname === '/admin/export') {
     const { results } = await env.DB.prepare('SELECT id, ref, km, lat, lon, status FROM posts ORDER BY ref, km').all();
-    return json({ posts: results });
+    const { results: fuel } = await env.DB.prepare('SELECT id, lat, lon, name, status FROM fuel ORDER BY id').all();
+    return json({ posts: results, fuel });
+  }
+  // Заправки від людей: черга або схвалені (останні 500).
+  if (request.method === 'GET' && url.pathname === '/admin/fuel') {
+    const wanted = url.searchParams.get('status') === 'approved' ? 'approved' : 'pending';
+    const { results } = await env.DB.prepare('SELECT f.id, f.lat, f.lon, f.name, f.sender, u.email FROM fuel f LEFT JOIN users u ON u.id = f.user_id WHERE f.status = ?1 ORDER BY f.id DESC LIMIT 500').bind(wanted).all();
+    return json({ stations: results });
+  }
+  const fuelStatus = { '/admin/fuel/approve': 'approved', '/admin/fuel/delete': 'rejected' }[url.pathname];
+  if (request.method === 'POST' && fuelStatus) {
+    const ids = (await readBody(request))?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(Number.isInteger)) return json({ error: 'Нічого не вибрано.' }, 400);
+    await env.DB.prepare('UPDATE fuel SET status = ?1 WHERE id IN (SELECT value FROM json_each(?2))').bind(fuelStatus, JSON.stringify(ids)).run();
+    return json({ ok: true, count: ids.length });
   }
   const status = { '/admin/approve': 'approved', '/admin/delete': 'rejected' }[url.pathname];
   if (request.method === 'POST' && status) {
@@ -783,7 +843,8 @@ export default {
       const feedback = url.pathname === '/feedback';
       const photo = url.pathname === '/posts/photo';
       const geo = ['/geocode', '/suggest', '/reverse'].includes(url.pathname);
-      if (url.pathname !== '/posts' && !report && !feedback && !photo && !geo) return json({ error: 'Немає такої сторінки.' }, 404);
+      const fuel = url.pathname === '/fuel';
+      if (url.pathname !== '/posts' && !fuel && !report && !feedback && !photo && !geo) return json({ error: 'Немає такої сторінки.' }, 404);
 
       // Браузер завжди повідомляє, з якого сайту запит. Це не захист від програм, а бар’єр від чужих сайтів.
       const origin = request.headers.get('origin');
@@ -794,12 +855,14 @@ export default {
       }
       if (request.method !== 'POST' && (report || feedback || request.method !== 'GET')) return json({ error: 'Такий запит не підтримується.' }, 405, cors);
       if ((photo || geo) && request.method !== 'GET') return json({ error: 'Такий запит не підтримується.' }, 405, cors);
-      const kind = report ? 'report' : feedback ? 'feedback' : photo ? 'view' : url.pathname === '/suggest' ? 'suggest' : geo ? 'geo' : request.method === 'GET' ? 'read' : 'write';
+      const kind = fuel ? (request.method === 'GET' ? 'fuelread' : 'fuel') : report ? 'report' : feedback ? 'feedback' : photo ? 'view' : url.pathname === '/suggest' ? 'suggest' : geo ? 'geo' : request.method === 'GET' ? 'read' : 'write';
       if (!(await allow(request, env, kind))) return json({ error: 'Забагато запитів, спробуйте завтра.' }, 429, cors);
 
       let response;
       if (geo) {
         response = await geocode(url, env);
+      } else if (fuel) {
+        response = request.method === 'GET' ? await readFuel(url, env) : await addFuel(await readBody(request), env, await sender(request, env));
       } else if (photo) {
         response = await readPhoto(url, env);
       } else if (feedback) {

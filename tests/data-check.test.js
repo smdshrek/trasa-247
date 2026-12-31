@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { changed, shrunk } from '../scripts/check-data.mjs';
 
 const data = (posts, roads, date = '2026-01-01') => ({
+  'fuel.json': { date, stations: [[50, 30, 'ОККО']] },
   'posts.json': { date, posts: Array.from({ length: posts }, (_, i) => ({ km: i, ref: 'М-06' })) },
   'roads.json': { date, roads: Object.fromEntries(Array.from({ length: roads }, (_, i) => [`Т-${i}`, [[1, 2, 3, 4]]])) },
   'roads-local.json': { date, roads: { 'О-01-01-01': [[1, 2]] } },

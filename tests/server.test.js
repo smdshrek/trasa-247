@@ -141,3 +141,35 @@ test('адреси IPv6 однієї мережі рахуються разом'
   assert.notEqual(network('2001:db8:1:200::1'), network('2001:db8:1:300::1'));
   assert.equal(network('10.1.2.3'), '10.1.2.3');
 });
+
+test('заправку бачать усі лише після схвалення, а повтор не записується', async () => {
+  const env = newEnv();
+  const station = { lat: 48.4546, lon: 22.694, name: 'ОККО\n  біля мосту' };
+  const add = (body, extra) => call(env, '/fuel', { method: 'POST', body, ...extra });
+  const around = () => call(env, '/fuel?lat=48.45&lon=22.69');
+  assert.equal((await add(station)).status, 200);
+  assert.deepEqual((await around()).data.stations, []);
+  assert.equal((await add({ ...station, lat: station.lat + 0.0004 })).data.known, true);
+  const queue = (await call(env, '/admin/fuel', { key: KEY })).data.stations;
+  assert.equal(queue.length, 1);
+  assert.equal((await call(env, '/admin/stats', { key: KEY })).data.counts.fuel, 1);
+  await call(env, '/admin/fuel/approve', { method: 'POST', key: KEY, body: { ids: [queue[0].id] } });
+  assert.deepEqual((await around()).data.stations, [{ lat: station.lat, lon: station.lon, name: 'ОККО біля мосту' }]);
+  assert.deepEqual((await call(env, '/fuel?lat=50.4&lon=30.5')).data.stations, []);
+  await call(env, '/admin/fuel/delete', { method: 'POST', key: KEY, body: { ids: [queue[0].id] } });
+  assert.deepEqual((await around()).data.stations, []);
+});
+
+test('заправки: чужий сайт, погані дані й межа на адресу', async () => {
+  const env = newEnv();
+  const add = (body, extra) => call(env, '/fuel', { method: 'POST', body, ...extra });
+  assert.equal((await add({ lat: 48.5, lon: 22.7, name: '' }, { origin: 'https://other.example' })).status, 403);
+  for (const bad of [null, { lat: 10, lon: 22.7 }, { lat: '48.5', lon: 22.7 }, { lat: 48.5, lon: 22.7, name: 'я'.repeat(61) }]) {
+    assert.equal((await add(bad)).status, 400);
+  }
+  assert.equal((await call(env, '/fuel')).status, 400);
+  let last;
+  for (let i = 0; i <= limits.fuel; i++) last = await add({ lat: 49 + i / 100, lon: 30, name: '' });
+  assert.equal(last.status, 429);
+  assert.equal((await call(env, '/admin/fuel')).status, 401);
+});

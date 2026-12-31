@@ -78,6 +78,18 @@ CREATE TABLE IF NOT EXISTS feedback (
 -- Видно всім лише для схваленого; разом із відхиленим стовпчиком видаляється.
 CREATE TABLE IF NOT EXISTS photos (post_id INTEGER PRIMARY KEY, data BLOB NOT NULL);
 
+-- Заправки, додані людьми (решта з OpenStreetMap лежить у data/fuel.json). Без часу й адрес.
+CREATE TABLE IF NOT EXISTS fuel (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  sender TEXT,
+  user_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS fuel_place ON fuel (status, lat, lon);
+
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
 

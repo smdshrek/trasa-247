@@ -100,6 +100,14 @@
         <ul id="mark-road-list" class="suggest" aria-label="Траси" data-i18n-aria-label="common.roads" hidden></ul>
       </form>
 
+      <form id="fuel-form" class="fuel-form" novalidate hidden>
+        <button id="fuel-here" type="button" class="outline" data-i18n="fuel.here">Заправка тут, де я зараз</button>
+        <label><span data-i18n="fuel.name">Назва чи мережа (необов’язково)</span> <input id="fuel-name" maxlength="60" autocomplete="off"></label>
+        <button id="fuel-save" type="submit" data-i18n="common.send">Надіслати</button>
+        <button id="fuel-cancel" type="button" class="outline" data-i18n="common.cancel">Скасувати</button>
+        <p class="hint" data-i18n="mark.stopHint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
+      </form>
+
       <section id="ribbon" class="ribbon" aria-label="Стрічка траси" data-i18n-aria-label="ribbon.label" hidden>
         <div class="ribbon-head">
           <h2 id="ribbon-title"></h2>
@@ -167,6 +175,8 @@
     </div>
     <button type="button" id="offline-map" class="outline" hidden></button>
     <button type="button" id="gaps-open" class="outline" data-i18n="gaps.title">Де бракує стовпчиків</button>
+    <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки на карті (видно зблизька)</span></label>
+    <button type="button" id="fuel-add" class="outline" data-i18n="fuel.add" hidden>Додати заправку</button>
     <a class="menu-link" href="roads/" data-i18n="menu.roads">Усі траси України</a>
     <a class="menu-link" href="roads/contribute.html" data-i18n="menu.contribute">Додати стовпчик: як це зробити</a>
     <a id="telegram" class="menu-link" target="_blank" rel="noopener noreferrer" data-i18n="menu.telegram" hidden>Написати в Telegram</a>
@@ -197,7 +207,7 @@
       <button id="export" type="button" class="outline" data-i18n="mine.export">Вивантажити файлом</button>
     </details>
     <p class="hint" data-i18n="menu.hint">Торкніться карти, щоб дізнатися кілометр у цьому місці. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
-    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
+    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом. Коли на карті видно заправки, на сервер іде приблизне місце (квадрат близько 10 км) показаної ділянки. Додана вами заправка надсилається з її точним місцем і назвою.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
   </dialog>
 
   <div id="drive-view" class="drive" role="dialog" aria-modal="true" aria-label="Режим водіння" data-i18n-aria-label="drive.label" hidden>

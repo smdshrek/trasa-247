@@ -34,6 +34,17 @@ export function createVoice(synth = globalThis.speechSynthesis, storage = global
   const supported = !!synth && !!globalThis.SpeechSynthesisUtterance;
   let on = supported && storage?.getItem(KEY) === '1';
   const own = () => pickVoice(synth.getVoices(), language(), globalThis.navigator?.languages ?? []);
+  let held = 0; // доки звучить попередження, звичайні фрази пропускаємо
+  function speak(text) {
+    const speech = new SpeechSynthesisUtterance(text);
+    const voice = own();
+    speech.lang = language() === 'uk' ? SPEECH.uk : voice?.lang ?? SPEECH.en;
+    if (voice) speech.voice = voice;
+    // Застарілу підказку не дочитуємо: за кермом потрібна свіжа.
+    synth.cancel();
+    synth.speak(speech);
+    return speech;
+  }
   return {
     supported,
     get on() {
@@ -43,21 +54,23 @@ export function createVoice(synth = globalThis.speechSynthesis, storage = global
       on = supported && !on;
       storage?.setItem(KEY, on ? '1' : '0');
       if (!on) synth?.cancel();
+      held = 0;
       return on;
     },
     // Список голосів телефон віддає не одразу, тому порожній ще нічого не означає.
     missing: () => supported && synth.getVoices().length > 0 && !own(),
     say(text) {
+      if (on && Date.now() >= held) speak(text);
+    },
+    // Важливе попередження: його не переб'є «Кілометр 501».
+    warn(text) {
       if (!on) return;
-      const speech = new SpeechSynthesisUtterance(text);
-      const voice = own();
-      speech.lang = language() === 'uk' ? SPEECH.uk : voice?.lang ?? SPEECH.en;
-      if (voice) speech.voice = voice;
-      // Застарілу підказку не дочитуємо: за кермом потрібна свіжа.
-      synth.cancel();
-      synth.speak(speech);
+      // Межа на випадок, коли браузер не повідомить, що дочитав.
+      held = Date.now() + 5000;
+      speak(text).onend = () => (held = 0);
     },
     hush() {
+      held = 0;
       synth?.cancel();
     },
   };

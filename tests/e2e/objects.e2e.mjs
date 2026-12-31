@@ -34,3 +34,33 @@ test('камери й переїзди видно зблизька, а пере�
     await context.close();
   }
 });
+
+test('під час водіння плашка з’являється перед камерою й зникає після неї', async () => {
+  const { objects } = JSON.parse(await readFile(new URL('../../data/objects.json', import.meta.url), 'utf8'));
+  const camera = objects.find((o) => o.t === 'cam' && o.v && o.r.length === 1 && o.b.length === 1);
+  const course = (camera.b[0] * Math.PI) / 180;
+  // Місце за metres метрів до камери на її курсі.
+  const before = (metres) => ({
+    latitude: camera.lat - (metres * Math.cos(course)) / 111195,
+    longitude: camera.lon - (metres * Math.sin(course)) / (111195 * Math.cos((camera.lat * Math.PI) / 180)),
+    accuracy: 5,
+  });
+  const { page, context, errors } = await openPage(browser, site.url, { geolocation: before(520) });
+  await page.click('#drive');
+  // Браузер не дає курсу й швидкості: застосунок рахує їх із переміщення.
+  for (const metres of [480, 450, 420, 390, 360]) {
+    await page.waitForTimeout(1100);
+    await context.setGeolocation(before(metres));
+  }
+  const alert = page.locator('#drive-alert');
+  await alert.waitFor();
+  assert.match(await alert.textContent(), new RegExp(`Камера · \\d+ м · обмеження ${camera.v}`));
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-drive.png` });
+  for (const metres of [60, -60]) {
+    await page.waitForTimeout(1100);
+    await context.setGeolocation(before(metres));
+  }
+  await alert.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

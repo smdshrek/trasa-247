@@ -7,6 +7,8 @@ import { loadNear, sharedCount, sharing } from './shared.js';
 import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
+import { createAlerts } from './alerts.js';
+import { objects, wanted, KINDS } from './objects.js';
 import { approxOf } from './result.js';
 import { t, speed as kmh, decimal } from './i18n.js';
 
@@ -39,6 +41,9 @@ export function initDrive(button, posts) {
   let spot = null; // останнє опрацьоване місце: з нього записують стовпчик
   let marked = null; // де й коли натиснули «Записати стовпчик»
   let noteTimer = null;
+  let alerts = createAlerts();
+  let warned = 0; // коли вібрувало попередження, щоб стовпчик його не обірвав
+  let session = 0; // після виходу незавершений розрахунок уже не озвучуємо
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Стовпчики через 100 м обабіч дороги.
@@ -100,6 +105,33 @@ export function initDrive(button, posts) {
     drawRoad(km * 1000, 1, 0.25);
   }
 
+  // Плашка про камеру чи переїзд попереду; alert: null, щоб сховати.
+  function showAlert(alert) {
+    $('drive-alert').hidden = !alert;
+    if (!alert) return;
+    const { t: kind, v } = alert.object;
+    $('drive-alert-icon').className = `sign sign-${kind}`;
+    $('drive-alert-icon').innerHTML = KINDS[kind].svg;
+    const parts = [t(KINDS[kind].name), t('alert.metres', { m: Math.round(alert.metres / 10) * 10 })];
+    if (v) parts.push(t('alert.limit', { v }));
+    $('drive-alert-text').textContent = parts.join(' · ');
+  }
+
+  async function warnAhead(input) {
+    if (!wanted()) return showAlert(null);
+    const asked = session;
+    const list = await objects();
+    if (asked !== session) return;
+    const alert = alerts(input, list);
+    showAlert(alert);
+    if (!alert?.fresh) return;
+    const { t: kind, v } = alert.object;
+    // Подвійна вібрація, щоб відрізнялася від стовпчика.
+    navigator.vibrate?.([200, 100, 200]);
+    warned = Date.now();
+    voice.warn(t(v ? 'voice.camLimit' : KINDS[kind].voice, { v }));
+  }
+
   const status = (text) => ($('drive-status').textContent = text);
 
   function km(text) {
@@ -143,14 +175,14 @@ export function initDrive(button, posts) {
     $('drive-others').replaceChildren(...(refs.length ? [label, ...buttons] : []));
   }
 
-  async function read({ latitude: lat, longitude: lon, accuracy, speed: reported, time }) {
+  async function read({ latitude: lat, longitude: lon, accuracy, speed: reported, heading, time }) {
     const position = { lat, lon };
     const now = Date.now();
     speed = Number.isFinite(reported) ? reported : fix ? haversine(fix, position) / Math.max(1, (now - fix.time) / 1000) : 0;
     fix = { ...position, time: now };
     $('drive-speed').textContent = accuracy > WEAK ? '' : kmh(Math.round(speed * 3.6));
     // Перерахунок після вибору траси не робить старе місце свіжим.
-    lastCoords = { latitude: lat, longitude: lon, accuracy, speed, time: time ?? now };
+    lastCoords = { latitude: lat, longitude: lon, accuracy, speed, heading, time: time ?? now };
     place = { ...position, accuracy, ref: null, km: null, alternative: null, approx: null, time: lastCoords.time };
     // Перше місце годиться для SOS одразу, а далі до кінця розрахунку краще попереднє, з трасою.
     here ??= place;
@@ -158,6 +190,7 @@ export function initDrive(button, posts) {
     if (accuracy > WEAK) {
       spot = { ...point, ref: null };
       clear();
+      showAlert(null);
       showOthers([]);
       return status(t('drive.weak', { m: Math.round(accuracy) }));
     }
@@ -166,6 +199,8 @@ export function initDrive(button, posts) {
     if (!refs.includes(chosen)) chosen = null;
     const ref = chosen ?? refs[0];
     showOthers(refs.filter((other) => other !== ref));
+    // Не залежить від стовпчиків: попереджаємо й на дорогах без номера.
+    await warnAhead({ position, accuracy, speed, heading, refs });
     if (!ref) {
       spot = { ...point, ref: null };
       clear();
@@ -211,7 +246,7 @@ export function initDrive(button, posts) {
       // Проїхали стовпчик: коротка вібрація, де телефон це вміє, і голос, якщо ввімкнений.
       const post = passedPost(last.km, km);
       if (post !== null && post !== said) {
-        navigator.vibrate?.(80);
+        if (Date.now() - warned > 2000) navigator.vibrate?.(80);
         if (sure) voice.say(t('voice.km', { km: post }));
         said = post;
       }
@@ -259,6 +294,10 @@ export function initDrive(button, posts) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(animate);
     said = null;
+    session++;
+    alerts = createAlerts();
+    warned = 0;
+    showAlert(null);
     showVoice();
     // Перша фраза з натиску кнопки: інакше iPhone не дасть говорити пізніше.
     voice.say(t('voice.drive'));
@@ -291,7 +330,9 @@ export function initDrive(button, posts) {
     );
     // Старий кілометр не повинен виглядати як теперішній.
     timer = setInterval(() => {
-      if (here && Date.now() - here.time > 15000) status(t('drive.stale'));
+      if (!here || Date.now() - here.time <= 15000) return;
+      status(t('drive.stale'));
+      showAlert(null);
     }, 5000);
   }
 
@@ -303,6 +344,7 @@ export function initDrive(button, posts) {
     document.removeEventListener('visibilitychange', onVisible);
     lock?.release().catch(() => {});
     watch = lock = latest = null;
+    session++;
     voice.hush();
     closeMark();
     note('');

@@ -3,13 +3,17 @@ const $ = (id) => document.getElementById(id);
 const SHOW = 'trasa247:objects';
 
 // zoom: здалеку позначки закрили б карту. Невідомий тип у файлі пропускаємо.
-const KINDS = {
+export const KINDS = {
   cam: {
     zoom: 11,
+    name: 'alert.cam',
+    voice: 'voice.cam',
     svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   },
   rail: {
     zoom: 12,
+    name: 'alert.rail',
+    voice: 'voice.rail',
     svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>',
   },
 };
@@ -30,13 +34,14 @@ export const objects = () => {
   return loaded;
 };
 
+// Один перемикач на значки й попередження.
+export const wanted = () => localStorage.getItem(SHOW) !== 'off';
+
 export function initObjects({ map }) {
   // Під стовпчиками: вони головні.
   map.createPane('objects').style.zIndex = 590;
   const layer = L.layerGroup().addTo(map);
   let drawId = 0;
-
-  const wanted = () => localStorage.getItem(SHOW) !== 'off';
 
   async function draw() {
     const id = ++drawId;

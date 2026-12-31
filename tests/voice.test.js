@@ -38,3 +38,21 @@ test('голос мовчить, доки його не ввімкнути, і �
   assert.equal(createVoice(undefined, storage).supported, false);
   delete globalThis.SpeechSynthesisUtterance;
 });
+
+test('попередження не переривається звичайною фразою', () => {
+  const spoken = [];
+  globalThis.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text;
+    }
+  };
+  const synth = { getVoices: () => [], speak: (s) => spoken.push(s), cancel: () => {} };
+  const voice = createVoice(synth, { getItem: () => '1', setItem: () => {} });
+  voice.warn('Увага, камера');
+  voice.say('Кілометр 501');
+  assert.deepEqual(spoken.map((s) => s.text), ['Увага, камера']);
+  spoken[0].onend();
+  voice.say('Кілометр 502');
+  assert.equal(spoken.at(-1).text, 'Кілометр 502');
+  delete globalThis.SpeechSynthesisUtterance;
+});

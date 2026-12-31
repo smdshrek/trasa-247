@@ -397,6 +397,10 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 #drive-next { font-size: 1.3rem; }
 #drive-approx { color: var(--yellow); font-size: 1rem; }
 #drive-status { color: #9aa4b2; font-size: .9rem; min-height: 1.4em; }
+.drive-alert { display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--yellow); color: #17211b; border-radius: 16px; padding: 12px; font-size: 1.4rem; font-weight: 700; text-align: center; }
+.drive-alert[hidden] { display: none; }
+.drive-alert .sign { flex: none; width: 36px; height: 36px; }
+.drive-alert .sign svg { width: 24px; height: 24px; }
 .drive-road { flex: 1; min-height: 0; width: 100%; }
 .drive-road .asphalt { fill: #1b222c; }
 .drive-road .edge { stroke: #f2f4f7; stroke-width: 2; fill: none; }

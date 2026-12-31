@@ -75,7 +75,7 @@ export const picture = (code, name = '') => {
     const plate = document.createElement('span');
     const blue = code === '5.51' || code === '5.52';
     const end = code === '5.50' || code === '5.52';
-    plate.className = `plate${blue ? ' plate-blue' : ''}${end ? ' plate-end' : ''}`;
+    plate.className = `town-plate${blue ? ' town-plate-blue' : ''}${end ? ' town-plate-end' : ''}`;
     plate.textContent = name || t('sign.sample');
     return plate;
   }

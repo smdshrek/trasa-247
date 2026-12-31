@@ -37,13 +37,15 @@ test('знак початку населеного пункту: назва пі
   assert.equal(await page.isDisabled('#sign-save'), true);
   await page.click('#sign-here');
   await page.waitForFunction((name) => document.getElementById('sign-name').value === name, village);
-  await page.waitForSelector('.road-plate .plate');
-  assert.equal(await page.textContent('.road-plate .plate'), village, 'на табличці назва пункту, а не зразок');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForSelector('.road-plate .town-plate');
+  assert.equal(await page.$eval('.road-plate .town-plate', (p) => getComputedStyle(p).backgroundColor), 'rgb(255, 255, 255)', 'біла і в темній темі');
+  assert.equal(await page.textContent('.road-plate .town-plate'), village, 'на табличці назва пункту, а не зразок');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-form.png` });
   assert.equal(await page.isDisabled('#sign-save'), true, 'без напрямку не надсилається');
   await page.selectOption('#sign-course', '90');
   await page.fill('#sign-name', 'Виправлена');
-  assert.equal(await page.textContent('#sign-chosen .plate'), 'Виправлена');
+  assert.equal(await page.textContent('#sign-chosen .town-plate'), 'Виправлена');
   await page.click('#sign-save');
   await page.waitForSelector('#sign-form', { state: 'hidden' });
   assert.equal(sent.length, 1);

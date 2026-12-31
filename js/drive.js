@@ -9,6 +9,9 @@ import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
 import { createAlerts } from './alerts.js';
 import { objects, wanted, KINDS } from './objects.js';
+import { signObjects, picture } from './signs.js';
+import { fuelObjects } from './fuel.js';
+import { initDriveAdd } from './drive-add.js';
 import { approxOf } from './result.js';
 import { t, speed as kmh, decimal } from './i18n.js';
 
@@ -42,6 +45,8 @@ export function initDrive(button, posts) {
   let marked = null; // де й коли натиснули «Записати стовпчик»
   let noteTimer = null;
   let alerts = createAlerts();
+  let signs = []; // знаки водіїв поблизу
+  let stations = []; // заправки поблизу
   let warned = 0; // коли вібрувало попередження, щоб стовпчик його не обірвав
   let session = 0; // після виходу незавершений розрахунок уже не озвучуємо
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -109,27 +114,39 @@ export function initDrive(button, posts) {
   function showAlert(alert) {
     $('drive-alert').hidden = !alert;
     if (!alert) return;
-    const { t: kind, v } = alert.object;
-    $('drive-alert-icon').className = `sign sign-${kind}`;
-    $('drive-alert-icon').innerHTML = KINDS[kind].svg;
-    const parts = [t(KINDS[kind].name), t('alert.metres', { m: Math.round(alert.metres / 10) * 10 })];
-    if (v) parts.push(t('alert.limit', { v }));
+    const { t: kind, v, code, title, name } = alert.object;
+    const icon = $('drive-alert-icon');
+    // Картинку не перемальовуємо щосекунди.
+    if (icon.dataset.shown !== (code ?? kind)) {
+      icon.dataset.shown = code ?? kind;
+      icon.className = code ? '' : `sign sign-${kind}`;
+      if (code) icon.replaceChildren(picture(code));
+      else icon.innerHTML = KINDS[kind].svg;
+    }
+    const metres = t('alert.metres', { m: Math.round(alert.metres / 10) * 10 });
+    const parts = [code ? [title, name].filter(Boolean).join(' ') : [t(KINDS[kind].name), name].filter(Boolean).join(' '), metres];
+    if (v && !code) parts.push(t('alert.limit', { v }));
     $('drive-alert-text').textContent = parts.join(' · ');
   }
 
   async function warnAhead(input) {
-    if (!wanted()) return showAlert(null);
+    // Не чекаємо сервер: знаки підхопить наступне місце.
     const asked = session;
-    const list = await objects();
+    signObjects(input.position).then((list) => asked === session && (signs = list));
+    fuelObjects(input.position).then((list) => asked === session && (stations = list));
+    const list = wanted() ? await objects() : [];
     if (asked !== session) return;
-    const alert = alerts(input, list);
+    // Те саме в OpenStreetMap і від водія оголошуємо один раз.
+    const added = signs.filter((s) => s.t === 'sign' || !list.some((o) => o.t === s.t && haversine(o, s) < 100));
+    const alert = alerts(input, [...list, ...added, ...stations]);
     showAlert(alert);
     if (!alert?.fresh) return;
-    const { t: kind, v } = alert.object;
+    const { t: kind, v, code, title, name } = alert.object;
     // Подвійна вібрація, щоб відрізнялася від стовпчика.
     navigator.vibrate?.([200, 100, 200]);
     warned = Date.now();
-    voice.warn(t(v ? 'voice.camLimit' : KINDS[kind].voice, { v }));
+    if (!code) return voice.warn(t(v ? 'voice.camLimit' : KINDS[kind].voice, { v, name: name ?? '' }).trim());
+    voice.warn(v ? t('voice.limit', { v }) : t('voice.sign', { sign: [title, name].filter(Boolean).join(' ') }));
   }
 
   const status = (text) => ($('drive-status').textContent = text);
@@ -297,6 +314,9 @@ export function initDrive(button, posts) {
     session++;
     alerts = createAlerts();
     warned = 0;
+    signs = [];
+    stations = [];
+    adding.close();
     showAlert(null);
     showVoice();
     // Перша фраза з натиску кнопки: інакше iPhone не дасть говорити пізніше.
@@ -346,10 +366,21 @@ export function initDrive(button, posts) {
     watch = lock = latest = null;
     session++;
     voice.hush();
+    adding.close();
     closeMark();
     note('');
     $('drive-view').hidden = true;
   }
+
+  // Місце й напрямок беремо в мить натискання, як і для стовпчика.
+  function capture() {
+    if (demoStart !== null) return void note(t('drive.demoAdd'));
+    if (!spot || Date.now() - spot.time > (speed < 1 ? 30000 : 5000)) return void note(t('drive.noFix'));
+    if (spot.accuracy > 50) return void note(t('drive.rough', { m: Math.round(spot.accuracy) }));
+    note('');
+    return { position: spot.position, course: alerts.course() };
+  }
+  const adding = initDriveAdd({ capture, note, catalogue: posts.catalogue });
 
   function note(text) {
     clearTimeout(noteTimer);

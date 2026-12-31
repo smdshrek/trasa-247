@@ -113,6 +113,18 @@
         <button id="sign-change" type="button" class="outline" data-i18n="sign.change">Інший знак</button>
         <button id="sign-here" type="button" class="outline" data-i18n="sign.here">Знак тут, де я зараз</button>
         <label id="sign-name-row" hidden><span data-i18n="sign.name">Назва населеного пункту (перевірте й виправте)</span> <input id="sign-name" maxlength="60" autocomplete="off"></label>
+        <label><span data-i18n="sign.course">Напрямок дії знака</span> <select id="sign-course">
+          <option value="" data-i18n="sign.courseAsk">Куди їде той, хто бачить знак?</option>
+          <option value="0" data-i18n="sign.north">на північ</option>
+          <option value="45" data-i18n="sign.northEast">на північний схід</option>
+          <option value="90" data-i18n="sign.east">на схід</option>
+          <option value="135" data-i18n="sign.southEast">на південний схід</option>
+          <option value="180" data-i18n="sign.south">на південь</option>
+          <option value="225" data-i18n="sign.southWest">на південний захід</option>
+          <option value="270" data-i18n="sign.west">на захід</option>
+          <option value="315" data-i18n="sign.northWest">на північний захід</option>
+          <option value="any" data-i18n="sign.anyWay">в обидва боки / не знаю</option>
+        </select></label>
         <button id="sign-save" type="submit" data-i18n="common.send">Надіслати</button>
         <button id="sign-cancel" type="button" class="outline" data-i18n="common.cancel">Скасувати</button>
         <p class="hint" data-i18n="mark.stopHint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
@@ -185,9 +197,9 @@
     </div>
     <button type="button" id="offline-map" class="outline" hidden></button>
     <button type="button" id="gaps-open" class="outline" data-i18n="gaps.title">Де бракує стовпчиків</button>
-    <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки на карті (видно зблизька)</span></label>
+    <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки: на карті та попередження в дорозі</span></label>
     <button type="button" id="fuel-add" class="outline" data-i18n="fuel.add" hidden>Додати заправку</button>
-    <label class="track"><input id="signs-show" type="checkbox"> <span data-i18n="sign.show">Дорожні знаки від водіїв (видно зблизька)</span></label>
+    <label class="track"><input id="signs-show" type="checkbox"> <span data-i18n="sign.show">Знаки від водіїв: на карті та попередження в дорозі</span></label>
     <button type="button" id="sign-add" class="outline" data-i18n="sign.add" hidden>Додати дорожній знак</button>
     <label class="track"><input id="objects-show" type="checkbox"> <span data-i18n="objects.show">Камери й переїзди: значки на карті та попередження в дорозі</span></label>
     <p class="hint" data-i18n="objects.hint">Дані OpenStreetMap, можуть бути неповні. Зважайте на знаки.</p>
@@ -221,7 +233,7 @@
       <button id="export" type="button" class="outline" data-i18n="mine.export">Вивантажити файлом</button>
     </details>
     <p class="hint" data-i18n="menu.hint">Торкніться карти, щоб дізнатися кілометр у цьому місці. Кілометр обчислюється на вашому пристрої, а зображення карти завантажується з OpenStreetMap. Без інтернету видно лінії доріг із номерами, а із завантаженою офлайн-картою ще й міста, села та річки.</p>
-    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом. Коли на карті видно заправки, на сервер іде приблизне місце (квадрат близько 10 км) показаної ділянки. Додана вами заправка надсилається з її точним місцем і назвою. Коли карту видно зблизька, на сервер іде приблизне місце (квадрат близько 10 км), щоб отримати дорожні знаки. Доданий вами знак надсилається з його номером, точним місцем і назвою.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
+    <p id="shared-hint" class="hint" hidden><span data-i18n="menu.sharedHint">Щоб показати стовпчики інших користувачів, застосунок надсилає на сервер сервісу приблизне місце (квадрат близько 10 км) або номер траси з кілометром. Стовпчик, яким ви ділитеся, надсилається з трасою, кілометром і точним місцем, без імені та часу. Якщо ви увійшли, стовпчик записується за вашим обліковим записом. Коли на карті видно заправки, на сервер іде приблизне місце (квадрат близько 10 км) показаної ділянки. Додана вами заправка надсилається з її точним місцем і назвою. Коли карту видно зблизька, на сервер іде приблизне місце (квадрат близько 10 км), щоб отримати дорожні знаки. Доданий вами знак надсилається з його номером, точним місцем, напрямком і назвою.</span> <a href="privacy.html" data-i18n="common.privacy">Політика приватності</a></p>
   </dialog>
 
   <dialog id="sign-dialog" class="sign-dialog" aria-label="Виберіть знак" data-i18n-aria-label="sign.choose">
@@ -272,7 +284,23 @@
     </svg>
     <p id="drive-note" aria-live="polite"></p>
     <button id="drive-mark" type="button" data-i18n="drive.mark">Записати стовпчик</button>
+    <button id="drive-add" type="button" data-i18n="drive.add" hidden>Додати камеру, переїзд, заправку чи знак</button>
     <button id="drive-sos" type="button" class="drive-sos" data-i18n="drive.sos">SOS: сказати, де я</button>
+    <form id="drive-add-card" class="sos-card mark-card" novalidate hidden>
+      <p data-i18n="drive.addTitle">Що тут, де натиснули?</p>
+      <div id="drive-add-options" class="drive-add-options">
+        <button id="drive-add-cam" type="button" data-i18n="alert.cam">Камера</button>
+        <button id="drive-add-rail" type="button" data-i18n="alert.rail">Залізничний переїзд</button>
+        <button id="drive-add-fuel" type="button" data-i18n="alert.fuel">Заправка</button>
+        <button id="drive-add-sign" type="button" data-i18n="drive.addSign">Дорожній знак…</button>
+      </div>
+      <div id="drive-add-name-row" class="drive-add-options" hidden>
+        <input id="drive-add-name" maxlength="60" autocomplete="off" aria-label="Назва населеного пункту" data-i18n-aria-label="drive.addName">
+        <button type="submit" data-i18n="common.send">Надіслати</button>
+      </div>
+      <button id="drive-add-cancel" type="button" class="outline" data-i18n="common.cancel">Скасувати</button>
+      <p class="hint" data-i18n="drive.passenger">Записує пасажир, не водій.</p>
+    </form>
     <form id="drive-mark-card" class="sos-card mark-card" novalidate hidden>
       <p id="drive-mark-title"></p>
       <div class="mark-number">

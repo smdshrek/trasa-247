@@ -52,6 +52,7 @@ const drive = initDrive($('drive'), {
     return { spot, doubt: doubt && doubtText(km, doubt) };
   },
   keep: saved.keepPost,
+  catalogue: (onChoose) => signs.catalogue(onChoose),
   fill: (ref) => generatedPosts(ref),
 });
 $('demo').addEventListener('click', drive.demo);

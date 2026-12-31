@@ -184,6 +184,8 @@ input { width: 100%; border: 1px solid var(--line); padding: 0 12px; color: var(
 .fuel-form[hidden] { display: none; }
 .fuel-form input { background: var(--paper); }
 /* Дорожні знаки: форма, каталог і картинки на карті. */
+.fuel-form select { min-height: 44px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 0 8px; color: var(--ink); background: var(--paper); }
+.drive-alert img { width: 44px; height: 44px; object-fit: contain; }
 .sign-chosen { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .sign-chosen img { width: 48px; height: 48px; flex: none; }
 .sign-dialog { width: min(94vw, 480px); max-height: 86vh; border: none; border-radius: 16px; padding: 12px; background: var(--paper); color: var(--ink); }
@@ -427,7 +429,11 @@ details[open] > summary::after { rotate: 225deg; translate: 0 2px; }
 .sos-card .call { display: grid; place-items: center; min-height: 60px; border-radius: 12px; background: var(--red); color: #fff; font-weight: 700; font-size: 1.2rem; text-decoration: none; }
 .sos-card .outline { background: #fff; color: #17211b; border-color: #d5dcd6; }
 #drive-note { min-height: 1.4em; color: var(--yellow); font-weight: 600; }
-#drive-mark { min-height: 60px; font-size: 1.1rem; }
+#drive-mark, #drive-add { min-height: 60px; font-size: 1.1rem; }
+.drive-add-options { display: grid; gap: 8px; }
+.drive-add-options[hidden], #drive-add[hidden] { display: none; }
+.drive-add-options button { min-height: 60px; font-size: 1.1rem; }
+.drive-add-options input { min-height: 56px; font-size: 1.2rem; }
 /* Картка зверху, щоб клавіатура телефона її не закривала. */
 .mark-card { grid-template-columns: minmax(0, 1fr); inset: 0 0 auto 0; max-height: 100%; overflow: auto; padding-top: calc(20px + env(safe-area-inset-top)); border-radius: 0 0 20px 20px; }
 .mark-number { display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; }

@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS signs (
   user_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS signs_place ON signs (status, lat, lon);
+-- Курс руху (градуси), для якого діє знак. Немає рядка: в обидва боки або невідомо.
+CREATE TABLE IF NOT EXISTS sign_courses (sign_id INTEGER PRIMARY KEY, course INTEGER NOT NULL);
 
 -- Лічильники запитів за добу (без адрес, лише відбитки).
 CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;

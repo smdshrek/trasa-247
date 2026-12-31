@@ -28,6 +28,15 @@ const osmStations = () => {
 // Додані людьми, яких ще немає в OpenStreetMap.
 export const extra = (own, added) => added.filter((a) => !own.some((s) => haversine(s, a) < SAME));
 
+// Заправки біля місця для попереджень за кермом. Вимкнені в меню не попереджають.
+export async function fuelObjects(position) {
+  if (localStorage.getItem(SHOW) === 'off') return [];
+  const [own, added] = await Promise.all([osmStations(), loadFuel(position)]);
+  return [...own, ...extra(own, added)]
+    .filter((s) => Math.abs(s.lat - position.lat) < 0.1 && Math.abs(s.lon - position.lon) < 0.15)
+    .map(({ lat, lon, name }) => ({ t: 'fuel', lat, lon, name, b: null, r: [] }));
+}
+
 // Повертає pick(position): true, якщо дотик по карті призначався формі додавання.
 export function initFuel({ map, marks, setSheet, result }) {
   map.createPane('fuel').style.zIndex = 350;
@@ -169,6 +178,7 @@ export function initFuel({ map, marks, setSheet, result }) {
     result.show(tt('common.sending'));
     const outcome = await sendFuel(place, $('fuel-name').value.trim());
     if (id !== addId) return;
+    drawn = '';
     if (outcome === 'sent' || outcome === 'known') {
       close();
       return void result.show(tt(outcome === 'sent' ? 'fuel.sent' : 'fuel.known'), tt(outcome === 'sent' ? 'fuel.sentHint' : 'fuel.knownHint'));

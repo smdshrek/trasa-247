@@ -8,9 +8,30 @@ const $ = (id) => document.getElementById(id);
 const SHOW = 'trasa247:signs';
 const MIN_ZOOM = 14; // здалеку картинки злиплися б
 // Знаки початку й кінця населеного пункту та забудови: на них пишуть назву.
-const PLACE = /^5\.(49|5[0-4])$/;
+export const PLACE = /^5\.(49|5[0-4])$/;
 // м: як далеко від центра пункту зазвичай стоїть його знак: хутір, село, селище, місто.
 const REACH = [600, 1200, 2500, 7000];
+
+// Про які знаки попереджати за кермом: небезпеки, пріоритет, заборони руху й швидкість,
+// житлова зона, пішохідний перехід, початок населеного пункту й камера. Стоянки й сервіс мовчать.
+const WARN = /^(1\.|2\.[12]$|3\.(1|2[1-5]|27|29|31)(-|$)|5\.(34|38|49|51|76)(\.|$))/;
+
+const KIND = { '5.76': 'cam', '1.27': 'rail', '1.28': 'rail' };
+
+// Схвалені знаки біля місця у вигляді, який розуміє alerts.js. Вимкнені в меню не попереджають.
+export async function signObjects(position) {
+  if (localStorage.getItem(SHOW) === 'off') return [];
+  const [added, names] = await Promise.all([loadSigns(position), catalog()]);
+  const titles = new Map(names);
+  return added.filter((s) => WARN.test(s.code) && titles.has(s.code)).map((s) => ({
+    // Камера й переїзд від водіїв попереджають так само, як з OpenStreetMap.
+    ...(KIND[s.code] ? { t: KIND[s.code] } : { t: 'sign', code: s.code, name: s.name, title: titles.get(s.code) }),
+    lat: s.lat, lon: s.lon, r: [],
+    // Без напрямку попереджаємо з обох боків.
+    b: Number.isFinite(s.course) ? [s.course] : null,
+    ...(s.code.startsWith('3.29-') && { v: Number(s.code.slice(5)) }),
+  }));
+}
 
 // Пункт, біля якого найімовірніше стоїть знак, або порожній рядок. places: [lat, lon, назва, розмір].
 export function nearestPlace(places, position) {
@@ -44,7 +65,9 @@ const once = (file, pick) => {
 const catalog = once('signs.json', (data) => data.signs);
 const settlements = once('settlements.json', (data) => data.places);
 
-const picture = (code) => {
+export const suggestPlace = async (position) => nearestPlace(await settlements(), position);
+
+export const picture = (code) => {
   const image = document.createElement('img');
   image.src = new URL(`../signs/${code}.svg`, import.meta.url);
   image.alt = '';
@@ -119,6 +142,8 @@ export function initSigns({ map, marks, setSheet, result }) {
     marks.clearLayers();
   }
 
+  let onPick = null; // хто чекає на вибір замість форми на карті
+
   async function showCatalog() {
     const group = $('sign-group').value;
     const query = $('sign-search').value.trim().toLowerCase();
@@ -133,7 +158,12 @@ export function initSigns({ map, marks, setSheet, result }) {
       const number = document.createElement('span');
       number.textContent = c;
       button.append(picture(c), number);
-      button.addEventListener('click', () => choose(c, name));
+      button.addEventListener('click', () => {
+        const waiting = onPick;
+        if (!waiting) return void choose(c, name);
+        $('sign-dialog').close();
+        waiting(c);
+      });
       return button;
     }));
     $('sign-empty').hidden = found.length > 0;
@@ -152,7 +182,8 @@ export function initSigns({ map, marks, setSheet, result }) {
     $('sign-chosen').replaceChildren(picture(code), document.createTextNode(`${code} ${name}`));
     $('sign-name').value = '';
     $('sign-name-row').hidden = !PLACE.test(code);
-    $('sign-save').disabled = true;
+    $('sign-course').value = '';
+    ready();
     $('sign-form').hidden = false;
     marks.clearLayers();
     setSheet('mid');
@@ -161,11 +192,15 @@ export function initSigns({ map, marks, setSheet, result }) {
     if (before) setPlace(before);
   }
 
+  // Надіслати можна, коли є і місце, і напрямок.
+  const ready = () => ($('sign-save').disabled = !place || !$('sign-course').value);
+  $('sign-course').addEventListener('change', ready);
+
   async function setPlace(position) {
     place = position;
     marks.clearLayers();
     result.pin(position, t('sign.new'), true);
-    $('sign-save').disabled = false;
+    ready();
     result.show(tt('sign.placed'), tt('sign.placedHint'));
     if (!PLACE.test(code)) return;
     const id = addId;
@@ -188,6 +223,7 @@ export function initSigns({ map, marks, setSheet, result }) {
   $('sign-add').addEventListener('click', () => {
     $('more').close();
     close();
+    onPick = null;
     showCatalog();
     $('sign-dialog').showModal();
   });
@@ -210,6 +246,8 @@ export function initSigns({ map, marks, setSheet, result }) {
         if (accuracy > 50) return void result.show(tt('mark.gpsRough'), tt('mark.gpsRoughWait', { m: accuracy }));
         const position = { lat: coords.latitude, lon: coords.longitude };
         map.setView([position.lat, position.lon], 17);
+        // Під час руху телефон сам знає, куди їдуть.
+        if (Number.isFinite(coords.heading) && coords.speed >= 3) $('sign-course').value = String((Math.round(coords.heading / 45) % 8) * 45);
         setPlace(position);
       },
       () => id === addId && adding && result.show(tt('common.noFix'), tt('sign.whereHint')),
@@ -219,12 +257,13 @@ export function initSigns({ map, marks, setSheet, result }) {
 
   $('sign-form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!place) return;
+    const chosen = $('sign-course').value;
+    if (!place || !chosen) return;
     const id = addId;
     $('sign-save').disabled = true;
     result.show(tt('common.sending'));
     const name = PLACE.test(code) ? $('sign-name').value.trim() : '';
-    const outcome = await sendSign(place, code, name);
+    const outcome = await sendSign(place, code, name, chosen === 'any' ? null : Number(chosen));
     if (id !== addId) return;
     if (outcome === 'sent' || outcome === 'known') {
       close();
@@ -232,7 +271,7 @@ export function initSigns({ map, marks, setSheet, result }) {
       return void result.show(tt(outcome === 'sent' ? 'sign.sent' : 'sign.known'), tt(outcome === 'sent' ? 'sign.sentHint' : 'sign.knownHint'));
     }
     // Невдале лишається у формі, щоб не вибирати вдруге.
-    $('sign-save').disabled = false;
+    ready();
     result.show(tt('common.failed'), tt({ limit: 'sign.limit', blocked: 'sign.blocked' }[outcome] ?? 'sign.failed'));
   });
 
@@ -244,5 +283,12 @@ export function initSigns({ map, marks, setSheet, result }) {
   for (const other of ['map-mark', 'at-post', 'locate', 'drive', 'fuel-add']) $(other).addEventListener('click', close);
   $('search').addEventListener('submit', close);
 
-  return { pick, close };
+  // Каталог для режиму водіння: вибраний номер отримує onChoose.
+  function catalogue(onChoose) {
+    onPick = onChoose;
+    showCatalog();
+    $('sign-dialog').showModal();
+  }
+
+  return { pick, close, catalogue };
 }

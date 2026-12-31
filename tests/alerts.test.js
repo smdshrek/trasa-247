@@ -39,6 +39,21 @@ test('відстань залежить від швидкості, для пер
   assert.ok(first(at(50.0068), rail), 'переїзд допускає вигин дороги до 75°');
 });
 
+test('знак водія без напрямку попереджає з обох боків, з напрямком лише свій', () => {
+  const sign = { t: 'sign', lat: 50.01, lon: 30, b: null, r: [], code: '1.1' };
+  assert.ok(first(at(50.0075), sign));
+  assert.ok(first(at(50.0125, { heading: 180 }), sign));
+  assert.equal(first(at(50.0125, { heading: 180 }), { ...sign, b: [0] }), null);
+});
+
+test('заправка поступається камері й не заступає її', () => {
+  const fuel = { t: 'fuel', lat: 50.008, lon: 30, b: null, r: [] };
+  const check = createAlerts();
+  assert.equal(check(at(50.0045), [fuel, camera]).object.t, 'fuel');
+  assert.equal(check(at(50.006), [fuel, camera]).object.t, 'cam');
+  assert.equal(check.course(), 0);
+});
+
 test('без курсу від телефону рахує його з переміщення', () => {
   const check = createAlerts();
   const blind = (lat) => at(lat, { heading: null });

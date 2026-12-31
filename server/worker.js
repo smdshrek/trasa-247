@@ -561,9 +561,9 @@ async function readSigns(url, env) {
   const center = { lat: Math.round(lat * 10) / 10, lon: Math.round(lon * 10) / 10 };
   const dLat = SIGN_RADIUS / 111000;
   const dLon = dLat / Math.cos((center.lat * Math.PI) / 180);
-  const { results } = await env.DB.prepare("SELECT code, lat, lon, name FROM signs WHERE status = 'approved' AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 LIMIT 1000")
+  const { results } = await env.DB.prepare("SELECT code, lat, lon, name, course FROM signs LEFT JOIN sign_courses ON sign_id = id WHERE status = 'approved' AND lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 LIMIT 1000")
     .bind(center.lat - dLat, center.lat + dLat, center.lon - dLon, center.lon + dLon).all();
-  return json({ signs: results });
+  return json({ signs: results.map(({ course, ...sign }) => (course === null ? sign : { ...sign, course })) });
 }
 
 async function addSign(body, env, from) {
@@ -571,6 +571,8 @@ async function addSign(body, env, from) {
   const lon = typeof body?.lon === 'number' ? number(body.lon, 22, 41) : null;
   const code = typeof body?.code === 'string' && SIGN_CODE.test(body.code) ? body.code : null;
   const name = typeof body?.name === 'string' ? body.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim() : '';
+  const course = body?.course ?? null;
+  if (course !== null && !(Number.isInteger(course) && course >= 0 && course < 360)) return json({ error: 'Перевірте знак, місце й назву.' }, 400);
   if (lat === null || lon === null || !code || name.length > 60) return json({ error: 'Перевірте знак, місце й назву.' }, 400);
   const user = body.token ? await session(body.token, env, 'app') : null;
   const out = body.token && !user ? { signedOut: true } : {};
@@ -579,16 +581,19 @@ async function addSign(body, env, from) {
   const trusted = owner || user?.status === 'trusted';
   const dLat = SIGN_SAME / 111000;
   const dLon = dLat / Math.cos((lat * Math.PI) / 180);
-  const { results } = await env.DB.prepare('SELECT lat, lon FROM signs WHERE code = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5')
+  const { results } = await env.DB.prepare('SELECT lat, lon, course FROM signs LEFT JOIN sign_courses ON sign_id = id WHERE code = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5')
     .bind(code, lat - dLat, lat + dLat, lon - dLon, lon + dLon).all();
-  if (results.some((s) => meters(s, { lat, lon }) < SIGN_SAME)) return json({ ok: true, known: true, ...out });
+  // Такий самий знак для зустрічного напрямку це інший знак.
+  const facing = (other) => course === null || other === null || Math.abs(((course - other + 540) % 360) - 180) <= 90;
+  if (results.some((s) => meters(s, { lat, lon }) < SIGN_SAME && facing(s.course))) return json({ ok: true, known: true, ...out });
   if ((await count(env, `${today()}:signs`)) > DAY_LIMITS.signs) return json({ error: 'На сьогодні нових знаків досить, спробуйте завтра.' }, 429);
   if (!trusted) {
     const { n } = await env.DB.prepare("SELECT count(*) AS n FROM signs WHERE status = 'pending'").first();
     if (n >= SIGN_PENDING_LIMIT) return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
   }
-  await env.DB.prepare('INSERT INTO signs (code, lat, lon, name, status, sender, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
-    .bind(code, lat, lon, name, trusted ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null).run();
+  const { id } = await env.DB.prepare('INSERT INTO signs (code, lat, lon, name, status, sender, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id')
+    .bind(code, lat, lon, name, trusted ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null).first();
+  if (course !== null) await env.DB.prepare('INSERT OR REPLACE INTO sign_courses (sign_id, course) VALUES (?1, ?2)').bind(id, course).run();
   const what = `${code}${name ? ` «${name}»` : ''}\nhttps://www.google.com/maps?q=${lat},${lon}`;
   tell(env, trusted ? `✅ Новий знак схвалено автоматично: ${what}` : `🚧 Новий знак чекає схвалення: ${what}`, { admin: !trusted });
   return json({ ok: true, ...out });
@@ -839,12 +844,12 @@ async function admin(request, url, env) {
   if (request.method === 'GET' && url.pathname === '/admin/export') {
     const { results } = await env.DB.prepare('SELECT id, ref, km, lat, lon, status FROM posts ORDER BY ref, km').all();
     const { results: fuel } = await env.DB.prepare('SELECT id, lat, lon, name, status FROM fuel ORDER BY id').all();
-    const { results: signs } = await env.DB.prepare('SELECT id, code, lat, lon, name, status FROM signs ORDER BY id').all();
+    const { results: signs } = await env.DB.prepare('SELECT id, code, lat, lon, name, status, course FROM signs LEFT JOIN sign_courses ON sign_id = id ORDER BY id').all();
     return json({ posts: results, fuel, signs });
   }
   if (request.method === 'GET' && url.pathname === '/admin/signs') {
     const wanted = url.searchParams.get('status') === 'approved' ? 'approved' : 'pending';
-    const { results } = await env.DB.prepare('SELECT s.id, s.code, s.lat, s.lon, s.name, s.sender, u.email FROM signs s LEFT JOIN users u ON u.id = s.user_id WHERE s.status = ?1 ORDER BY s.id DESC LIMIT 500').bind(wanted).all();
+    const { results } = await env.DB.prepare('SELECT s.id, s.code, s.lat, s.lon, s.name, s.sender, c.course, u.email FROM signs s LEFT JOIN sign_courses c ON c.sign_id = s.id LEFT JOIN users u ON u.id = s.user_id WHERE s.status = ?1 ORDER BY s.id DESC LIMIT 500').bind(wanted).all();
     return json({ signs: results });
   }
   const signStatus = { '/admin/signs/approve': 'approved', '/admin/signs/delete': 'rejected' }[url.pathname];

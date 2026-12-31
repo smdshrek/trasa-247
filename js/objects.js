@@ -4,6 +4,13 @@ const SHOW = 'trasa247:objects';
 
 // zoom: здалеку позначки закрили б карту. Невідомий тип у файлі пропускаємо.
 export const KINDS = {
+  // zoom: Infinity: заправки малює fuel.js, тут лише для плашки в дорозі.
+  fuel: {
+    zoom: Infinity,
+    name: 'alert.fuel',
+    voice: 'voice.fuel',
+    svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h9v15M5 11h9M14 9h3l2 2v7h-2v-4h-3"/></svg>',
+  },
   cam: {
     zoom: 11,
     name: 'alert.cam',

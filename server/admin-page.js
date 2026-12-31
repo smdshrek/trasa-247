@@ -417,7 +417,7 @@ async function showSigns() {
     badges((await call('/admin/stats')).counts);
   };
   $('signs-list').replaceChildren(...signs.map((sign) => el('li', {},
-    el('span', { className: 'grow' }, 'Знак ' + sign.code + (sign.name ? ' «' + sign.name + '»' : '') + (sign.email ? ', ' + sign.email : '')),
+    el('span', { className: 'grow' }, 'Знак ' + sign.code + (sign.name ? ' «' + sign.name + '»' : '') + (sign.course === null ? ', обидва напрямки' : ', напрямок: ' + ['північ', 'пн-схід', 'схід', 'пд-схід', 'південь', 'пд-захід', 'захід', 'пн-захід'][Math.round(sign.course / 45) % 8]) + (sign.email ? ', ' + sign.email : '')),
     el('a', { href: 'https://trasa247.online/signs/' + sign.code + '.svg', target: '_blank', rel: 'noopener noreferrer' }, 'картинка'),
     link(sign),
     signStatus === 'pending' ? button('Схвалити', move(sign, '/admin/signs/approve'), 'primary') : null,

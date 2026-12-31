@@ -188,5 +188,13 @@ test('знак бачать усі після схвалення, а поруч 
   assert.equal((await call(env, '/admin/stats', { key: KEY })).data.counts.signs, 2);
   await call(env, '/admin/signs/approve', { method: 'POST', key: KEY, body: { ids: [queue.find((s) => s.code === '5.49').id] } });
   assert.deepEqual(await around(), [{ code: '5.49', lat: sign.lat, lon: sign.lon, name: 'Страбичово' }]);
-  for (const bad of [{ ...sign, code: '../x' }, { ...sign, lat: 10 }, { ...sign, name: 'я'.repeat(61) }]) assert.equal((await add(bad)).status, 400);
+  // Зустрічний такий самий знак поруч це інший знак, а курс віддається разом зі знаком.
+  const limit = { ...sign, code: '3.29-070', name: '' };
+  assert.equal((await add({ ...limit, course: 90 })).data.known, undefined);
+  assert.equal((await add({ ...limit, course: 100 })).data.known, true);
+  assert.equal((await add({ ...limit, course: 270 })).data.known, undefined);
+  const east = (await call(env, '/admin/signs', { key: KEY })).data.signs.find((s) => s.course === 90);
+  await call(env, '/admin/signs/approve', { method: 'POST', key: KEY, body: { ids: [east.id] } });
+  assert.ok((await around()).some((s) => s.code === '3.29-070' && s.course === 90));
+  for (const bad of [{ ...sign, course: 360 }, { ...sign, course: 'N' }, { ...sign, code: '../x' }, { ...sign, lat: 10 }, { ...sign, name: 'я'.repeat(61) }]) assert.equal((await add(bad)).status, 400);
 });

@@ -143,7 +143,10 @@ export async function sendFuel({ lat, lon }, name) {
     });
     const data = await response.json().catch(() => ({}));
     if (data.signedOut) store()?.removeItem(SESSION);
-    if (response.ok) return data.known ? 'known' : 'sent';
+    if (response.ok) {
+      fuelCells.clear();
+      return data.known ? 'known' : 'sent';
+    }
     return data.blocked ? 'blocked' : response.status === 429 ? 'limit' : 'failed';
   } catch {
     return 'failed';
@@ -174,17 +177,21 @@ export function loadSigns({ lat, lon }) {
 }
 
 // 'sent' прийнято, 'known' такий уже є, 'limit' на сьогодні досить, 'blocked', 'failed'.
-export async function sendSign({ lat, lon }, code, name) {
+export async function sendSign({ lat, lon }, code, name, course) {
   if (!sharing) return 'failed';
   try {
     const response = await fetch(`${SHARED_API}/signs`, {
       method: 'POST',
-      body: JSON.stringify({ lat, lon, code, name, ...(signedIn() && { token: store().getItem(SESSION) }) }),
+      body: JSON.stringify({ lat, lon, code, name, ...(course !== null && { course }), ...(signedIn() && { token: store().getItem(SESSION) }) }),
       signal: AbortSignal.timeout(8000),
     });
     const data = await response.json().catch(() => ({}));
     if (data.signedOut) store()?.removeItem(SESSION);
-    if (response.ok) return data.known ? 'known' : 'sent';
+    if (response.ok) {
+      // Свій одразу схвалений знак має з'явитися без перезавантаження.
+      signCells.clear();
+      return data.known ? 'known' : 'sent';
+    }
     return data.blocked ? 'blocked' : response.status === 429 ? 'limit' : 'failed';
   } catch {
     return 'failed';

@@ -150,3 +150,30 @@ test('вимкнений у меню вид знаків за кермом мо�
     await context.close();
   }
 });
+
+test('парні знаки в одному місці: з кожного боку оголошується свій', async () => {
+  const lat = 49.5;
+  const lon = 31.5;
+  const town = { lat, lon, name: 'Проба' };
+  const signs = [{ ...town, code: '5.49', course: 0 }, { ...town, code: '5.50', course: 180 }];
+  const api = async (route) => {
+    if (new URL(route.request().url()).pathname !== '/signs') return route.abort();
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { signs } });
+  };
+  // side: -1 їдемо на північ із півдня, 1 їдемо на південь із півночі.
+  for (const [side, said, silent] of [[-1, /Початок населеного пункту Проба/, /Кінець/], [1, /Кінець населеного пункту Проба/, /Початок/]]) {
+    const at = (metres) => ({ latitude: lat + (side * metres) / 111195, longitude: lon, accuracy: 5 });
+    const { page, context, errors } = await openPage(browser, site.url, { api, geolocation: at(450) });
+    await page.click('#drive');
+    for (const metres of [400, 360, 320, 280, 240]) {
+      await page.waitForTimeout(1100);
+      await context.setGeolocation(at(metres));
+    }
+    const alert = page.locator('#drive-alert');
+    await alert.waitFor();
+    assert.match(await alert.textContent(), said);
+    assert.doesNotMatch(await alert.textContent(), silent);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});

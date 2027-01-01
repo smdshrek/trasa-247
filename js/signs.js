@@ -18,9 +18,8 @@ const WARN = /^(1\.|2\.[12]$|3\.(1|2[1-5]|27|29|31)(-|$)|5\.(34|38|49|51|76)(\.|
 
 const KIND = { '5.76': 'cam', '1.27': 'rail', '1.28': 'rail' };
 
-// Схвалені знаки біля місця у вигляді, який розуміє alerts.js. Вимкнені в меню не попереджають.
+// Схвалені знаки біля місця у вигляді, який розуміє alerts.js.
 export async function signObjects(position) {
-  if (localStorage.getItem(SHOW) === 'off') return [];
   const [added, names] = await Promise.all([loadSigns(position), catalog()]);
   const titles = new Map(names);
   return added.filter((s) => WARN.test(s.code) && titles.has(s.code)).map((s) => ({
@@ -69,6 +68,15 @@ export const suggestPlace = async (position) => nearestPlace(await settlements()
 
 // Таблички з назвою: у картинках там зразок («Одеса»), тому малюємо самі з тією назвою, що ввели.
 const PLATE = /^5\.(49|5[0-2])$/;
+
+// Зсуває значок праворуч від дороги за напрямком знака: dx, dy у пікселях.
+function aside(element, course, by) {
+  if (Number.isFinite(course)) {
+    element.style.setProperty('--dx', `${Math.round(Math.cos((course * Math.PI) / 180) * by)}px`);
+    element.style.setProperty('--dy', `${Math.round(Math.sin((course * Math.PI) / 180) * Math.min(by, 22))}px`);
+  }
+  return element;
+}
 
 export const picture = (code, name = '') => {
   if (PLATE.test(code)) {
@@ -119,8 +127,8 @@ export function initSigns({ map, marks, setSheet, result }) {
       L.marker([sign.lat, sign.lon], {
         pane: 'signs',
         icon: PLATE.test(sign.code)
-          ? L.divIcon({ html: picture(sign.code, sign.name), className: 'road-plate', iconSize: [0, 0] })
-          : L.divIcon({ html: picture(sign.code), className: 'road-sign', iconSize: [30, 30] }),
+          ? L.divIcon({ html: aside(picture(sign.code, sign.name), sign.course, 55), className: 'road-plate', iconSize: [0, 0] })
+          : L.divIcon({ html: aside(picture(sign.code), sign.course, 18), className: 'road-sign', iconSize: [30, 30] }),
         keyboard: false,
         bubblingMouseEvents: false,
       }).bindPopup(text, { autoPan: false }).addTo(layer);
@@ -210,7 +218,10 @@ export function initSigns({ map, marks, setSheet, result }) {
   $('sign-name').addEventListener('input', preview);
 
   // Надіслати можна, коли є і місце, і напрямок.
-  const ready = () => ($('sign-save').disabled = !place || !$('sign-course').value);
+  const ready = () => {
+    $('sign-save').disabled = !place || !$('sign-course').value;
+    $('sign-pair').hidden = !/^5\.(49|5[0-4]|3[4-7])$/.test(code) || ['', 'any'].includes($('sign-course').value);
+  };
   $('sign-course').addEventListener('change', ready);
 
   async function setPlace(position) {

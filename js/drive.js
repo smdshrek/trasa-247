@@ -8,7 +8,8 @@ import { roll } from './ui.js';
 import { createVoice, spokenRef, passedPost } from './voice.js';
 import { track } from './visit.js';
 import { createAlerts } from './alerts.js';
-import { objects, wanted, KINDS } from './objects.js';
+import { objects, KINDS } from './objects.js';
+import { warns, category } from './prefs.js';
 import { signObjects, picture } from './signs.js';
 import { fuelObjects } from './fuel.js';
 import { initDriveAdd } from './drive-add.js';
@@ -135,11 +136,11 @@ export function initDrive(button, posts) {
     const asked = session;
     signObjects(input.position).then((list) => asked === session && (signs = list));
     fuelObjects(input.position).then((list) => asked === session && (stations = list));
-    const list = wanted() ? await objects() : [];
+    const list = warns('cam') || warns('rail') ? await objects() : [];
     if (asked !== session) return;
     // Те саме в OpenStreetMap і від водія оголошуємо один раз.
     const added = signs.filter((s) => s.t === 'sign' || !list.some((o) => o.t === s.t && haversine(o, s) < 100));
-    const alert = alerts(input, [...list, ...added, ...stations]);
+    const alert = alerts(input, [...list, ...added, ...stations].filter((o) => warns(category(o))));
     showAlert(alert);
     if (!alert?.fresh) return;
     const { t: kind, v, code, title, name } = alert.object;

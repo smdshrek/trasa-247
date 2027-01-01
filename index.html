@@ -125,6 +125,7 @@
           <option value="315" data-i18n="sign.northWest">на північний захід</option>
           <option value="any" data-i18n="sign.anyWay">в обидва боки / не знаю</option>
         </select></label>
+        <p id="sign-pair" class="hint" data-i18n="sign.pair" hidden>Для зустрічного напрямку тут само додасться парний знак (початок і кінець).</p>
         <button id="sign-save" type="submit" data-i18n="common.send">Надіслати</button>
         <button id="sign-cancel" type="button" class="outline" data-i18n="common.cancel">Скасувати</button>
         <p class="hint" data-i18n="mark.stopHint">Заповнюйте лише під час зупинки або доручіть пасажиру.</p>
@@ -197,12 +198,23 @@
     </div>
     <button type="button" id="offline-map" class="outline" hidden></button>
     <button type="button" id="gaps-open" class="outline" data-i18n="gaps.title">Де бракує стовпчиків</button>
-    <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки: на карті та попередження в дорозі</span></label>
+    <label class="track"><input id="fuel-show" type="checkbox"> <span data-i18n="fuel.show">Заправки на карті (видно зблизька)</span></label>
     <button type="button" id="fuel-add" class="outline" data-i18n="fuel.add" hidden>Додати заправку</button>
-    <label class="track"><input id="signs-show" type="checkbox"> <span data-i18n="sign.show">Знаки від водіїв: на карті та попередження в дорозі</span></label>
+    <label class="track"><input id="signs-show" type="checkbox"> <span data-i18n="sign.show">Дорожні знаки від водіїв (видно зблизька)</span></label>
     <button type="button" id="sign-add" class="outline" data-i18n="sign.add" hidden>Додати дорожній знак</button>
-    <label class="track"><input id="objects-show" type="checkbox"> <span data-i18n="objects.show">Камери й переїзди: значки на карті та попередження в дорозі</span></label>
+    <label class="track"><input id="objects-show" type="checkbox"> <span data-i18n="objects.show">Камери й переїзди на карті</span></label>
     <p class="hint" data-i18n="objects.hint">Дані OpenStreetMap, можуть бути неповні. Зважайте на знаки.</p>
+    <fieldset id="warn-list" class="warns">
+      <legend data-i18n="warn.title">Про що попереджати в дорозі</legend>
+      <label class="track"><input type="checkbox" value="cam"> <span data-i18n="warn.cam">Камери швидкості</span></label>
+      <label class="track"><input type="checkbox" value="rail"> <span data-i18n="warn.rail">Залізничні переїзди</span></label>
+      <label class="track"><input type="checkbox" value="fuel"> <span data-i18n="warn.fuel">Заправки</span></label>
+      <label class="track"><input type="checkbox" value="speed"> <span data-i18n="warn.speed">Обмеження швидкості</span></label>
+      <label class="track"><input type="checkbox" value="danger"> <span data-i18n="warn.danger">Небезпечні ділянки та пріоритет</span></label>
+      <label class="track"><input type="checkbox" value="ban"> <span data-i18n="warn.ban">Заборони: обгін, в’їзд, повороти</span></label>
+      <label class="track"><input type="checkbox" value="walk"> <span data-i18n="warn.walk">Пішохідні переходи та житлова зона</span></label>
+      <label class="track"><input type="checkbox" value="town"> <span data-i18n="warn.town">Населені пункти</span></label>
+    </fieldset>
     <a class="menu-link" href="roads/" data-i18n="menu.roads">Усі траси України</a>
     <a class="menu-link" href="roads/contribute.html" data-i18n="menu.contribute">Додати стовпчик: як це зробити</a>
     <a id="telegram" class="menu-link" target="_blank" rel="noopener noreferrer" data-i18n="menu.telegram" hidden>Написати в Telegram</a>

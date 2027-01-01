@@ -566,6 +566,20 @@ async function readSigns(url, env) {
   return json({ signs: results.map(({ course, ...sign }) => (course === null ? sign : { ...sign, course })) });
 }
 
+// Такий самий знак поруч. Для зустрічного напрямку це вже інший знак.
+async function knownSign(env, code, lat, lon, course) {
+  const dLat = SIGN_SAME / 111000;
+  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+  const { results } = await env.DB.prepare('SELECT lat, lon, course FROM signs LEFT JOIN sign_courses ON sign_id = id WHERE code = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5')
+    .bind(code, lat - dLat, lat + dLat, lon - dLon, lon + dLon).all();
+  const facing = (other) => course === null || other === null || Math.abs(((course - other + 540) % 360) - 180) <= 90;
+  return results.some((s) => meters(s, { lat, lon }) < SIGN_SAME && facing(s.course));
+}
+
+// Початок і кінець: з протилежного боку дороги стоїть парний знак.
+const SIGN_PAIRS = [['5.49', '5.50'], ['5.51', '5.52'], ['5.53', '5.54'], ['5.34', '5.35'], ['5.36', '5.37']];
+const pairOf = (code) => SIGN_PAIRS.find((p) => p.includes(code))?.find((other) => other !== code);
+
 async function addSign(body, env, from) {
   const lat = typeof body?.lat === 'number' ? number(body.lat, 44, 53) : null;
   const lon = typeof body?.lon === 'number' ? number(body.lon, 22, 41) : null;
@@ -579,21 +593,22 @@ async function addSign(body, env, from) {
   if (user?.status === 'blocked') return json({ error: 'Надсилання для вас вимкнене.', blocked: true }, 403);
   const owner = !!user && isAdmin(env, user.email);
   const trusted = owner || user?.status === 'trusted';
-  const dLat = SIGN_SAME / 111000;
-  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
-  const { results } = await env.DB.prepare('SELECT lat, lon, course FROM signs LEFT JOIN sign_courses ON sign_id = id WHERE code = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5')
-    .bind(code, lat - dLat, lat + dLat, lon - dLon, lon + dLon).all();
-  // Такий самий знак для зустрічного напрямку це інший знак.
-  const facing = (other) => course === null || other === null || Math.abs(((course - other + 540) % 360) - 180) <= 90;
-  if (results.some((s) => meters(s, { lat, lon }) < SIGN_SAME && facing(s.course))) return json({ ok: true, known: true, ...out });
+  if (await knownSign(env, code, lat, lon, course)) return json({ ok: true, known: true, ...out });
   if ((await count(env, `${today()}:signs`)) > DAY_LIMITS.signs) return json({ error: 'На сьогодні нових знаків досить, спробуйте завтра.' }, 429);
   if (!trusted) {
     const { n } = await env.DB.prepare("SELECT count(*) AS n FROM signs WHERE status = 'pending'").first();
     if (n >= SIGN_PENDING_LIMIT) return json({ error: 'Черга на перевірку заповнена, спробуйте пізніше.' }, 503);
   }
-  const { id } = await env.DB.prepare('INSERT INTO signs (code, lat, lon, name, status, sender, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id')
-    .bind(code, lat, lon, name, trusted ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null).first();
-  if (course !== null) await env.DB.prepare('INSERT OR REPLACE INTO sign_courses (sign_id, course) VALUES (?1, ?2)').bind(id, course).run();
+  const insert = async (signCode, signCourse) => {
+    const { id } = await env.DB.prepare('INSERT INTO signs (code, lat, lon, name, status, sender, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id')
+      .bind(signCode, lat, lon, name, trusted ? 'approved' : 'pending', from.slice(0, 6), user?.id ?? null).first();
+    if (signCourse !== null) await env.DB.prepare('INSERT OR REPLACE INTO sign_courses (sign_id, course) VALUES (?1, ?2)').bind(id, signCourse).run();
+  };
+  await insert(code, course);
+  // Без напрямку не знаємо, який бік протилежний.
+  const pair = course === null ? undefined : pairOf(code);
+  const back = (course + 180) % 360;
+  if (pair && !(await knownSign(env, pair, lat, lon, back))) await insert(pair, back);
   const what = `${code}${name ? ` «${name}»` : ''}\nhttps://www.google.com/maps?q=${lat},${lon}`;
   tell(env, trusted ? `✅ Новий знак схвалено автоматично: ${what}` : `🚧 Новий знак чекає схвалення: ${what}`, { admin: !trusted });
   return json({ ok: true, ...out });

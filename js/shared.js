@@ -154,26 +154,34 @@ export async function sendFuel({ lat, lon }, name) {
 }
 
 // Дорожні знаки, додані людьми, поблизу місця. Без зв'язку чи зі старим сервером просто порожньо.
-const signCells = new Map();
+const signCells = new Map(); // клітинка → { at, request }
+const signLast = new Map(); // клітинка → останні отримані знаки
 export function loadSigns({ lat, lon }) {
-  if (!sharing || navigator.onLine === false || Date.now() < pausedUntil) return Promise.resolve([]);
   const query = String(new URLSearchParams({ lat: cell(lat), lon: cell(lon) }));
-  let request = signCells.get(query);
-  if (!request) {
-    request = fetch(`${SHARED_API}/signs?${query}`, { signal: AbortSignal.timeout(3000) })
+  const last = () => signLast.get(query) ?? [];
+  if (!sharing || navigator.onLine === false || Date.now() < pausedUntil) return Promise.resolve(last());
+  let entry = signCells.get(query);
+  // Нові й щойно схвалені знаки мають дійти й до відкритого застосунку.
+  if (!entry || Date.now() - entry.at > 300000) {
+    const request = fetch(`${SHARED_API}/signs?${query}`, { signal: AbortSignal.timeout(3000) })
       .then((response) => {
         if (!response.ok) throw new Error(response.status);
         return response.json();
       })
       // Номер стає частиною адреси картинки, тому перевіряємо його й тут.
-      .then(({ signs }) => signs.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon) && /^[\d.-]+$/.test(s.code) && typeof s.name === 'string'))
+      .then(({ signs }) => {
+        const good = signs.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon) && /^[\d.-]+$/.test(s.code) && typeof s.name === 'string');
+        signLast.set(query, good);
+        return good;
+      })
       .catch(() => {
         setTimeout(() => signCells.delete(query), 60000);
-        return [];
+        return last();
       });
-    signCells.set(query, request);
+    entry = { at: Date.now(), request };
+    signCells.set(query, entry);
   }
-  return request;
+  return entry.request;
 }
 
 // 'sent' прийнято, 'known' такий уже є, 'limit' на сьогодні досить, 'blocked', 'failed'.

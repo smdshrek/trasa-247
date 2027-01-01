@@ -196,5 +196,11 @@ test('знак бачать усі після схвалення, а поруч 
   const east = (await call(env, '/admin/signs', { key: KEY })).data.signs.find((s) => s.course === 90);
   await call(env, '/admin/signs/approve', { method: 'POST', key: KEY, body: { ids: [east.id] } });
   assert.ok((await around()).some((s) => s.code === '3.29-070' && s.course === 90));
+  // Початок пункту приносить із собою кінець для зустрічного напрямку, і навпаки не дублює.
+  const town = { ...sign, code: '5.51', lat: sign.lat + 0.01, name: 'Пара' };
+  await add({ ...town, course: 10 });
+  const pair = (await call(env, '/admin/signs', { key: KEY })).data.signs.filter((s) => s.name === 'Пара');
+  assert.deepEqual(pair.map((s) => `${s.code} ${s.course}`).sort(), ['5.51 10', '5.52 190']);
+  assert.equal((await add({ ...town, code: '5.52', course: 190 })).data.known, true);
   for (const bad of [{ ...sign, course: 360 }, { ...sign, course: 'N' }, { ...sign, code: '../x' }, { ...sign, lat: 10 }, { ...sign, name: 'я'.repeat(61) }]) assert.equal((await add(bad)).status, 400);
 });

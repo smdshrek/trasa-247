@@ -122,3 +122,31 @@ test('з режиму водіння одним дотиком додаютьс�
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('вимкнений у меню вид знаків за кермом мовчить, увімкнений назад попереджає', async () => {
+  const lat = 49.5;
+  const lon = 31.5;
+  const api = async (route) => {
+    if (new URL(route.request().url()).pathname !== '/signs') return route.abort();
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { signs: [{ code: '5.49', lat, lon, name: 'Проба', course: 0 }] } });
+  };
+  const before = (metres) => ({ latitude: lat - metres / 111195, longitude: lon, accuracy: 5 });
+  for (const muted of [true, false]) {
+    const { page, context, errors } = await openPage(browser, site.url, { api, geolocation: before(450) });
+
+    await page.evaluate((off) => {
+      const box = document.querySelector('#warn-list input[value="town"]');
+      if (box.checked === off) box.click();
+      document.getElementById('more').close();
+    }, muted);
+    await page.click('#drive');
+    for (const metres of [400, 360, 320, 280, 240]) {
+      await page.waitForTimeout(1100);
+      await context.setGeolocation(before(metres));
+    }
+    assert.equal(await page.isVisible('#drive-alert'), !muted);
+    if (!muted) assert.match(await page.textContent('#drive-alert'), /Проба/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});

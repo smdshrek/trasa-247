@@ -29,9 +29,8 @@ const osmStations = () => {
 // Додані людьми, яких ще немає в OpenStreetMap.
 export const extra = (own, added) => added.filter((a) => !own.some((s) => haversine(s, a) < SAME));
 
-// Заправки біля місця для попереджень за кермом. Вимкнені в меню не попереджають.
+// Заправки біля місця для попереджень за кермом.
 export async function fuelObjects(position) {
-  if (localStorage.getItem(SHOW) === 'off') return [];
   const [own, added] = await Promise.all([osmStations(), loadFuel(position)]);
   return [...own, ...extra(own, added)]
     .filter((s) => Math.abs(s.lat - position.lat) < 0.1 && Math.abs(s.lon - position.lon) < 0.15)
